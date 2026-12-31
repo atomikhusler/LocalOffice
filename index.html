@@ -1,0 +1,1434 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#09090b" />
+  <meta name="description" content="LocalOffice — Fast, private, offline-first document & image tools." />
+  <title>LocalOffice</title>
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23090d16'/%3E%3Crect x='13' y='11' width='26' height='34' rx='5' fill='%233b82f6'/%3E%3Crect x='25' y='19' width='26' height='34' rx='5' fill='%2310b981' opacity='0.92'/%3E%3C/svg%3E" />
+
+  <script src="./shared/utils.js"></script>
+  <script src="./shared/tools-registry.js"></script>
+
+  <style>
+    :root {
+      --bg: #09090b;
+      --bg-elevated: #121216;
+      --surface: #121216;
+      --surface-hover: #18181f;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #f4f4f5;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
+      --accent: #3b82f6;
+      --accent-soft: rgba(59, 130, 246, 0.15);
+      --success: #10b981;
+      --warning: #f59e0b;
+      --radius-sm: 10px;
+      --radius: 14px;
+      --radius-lg: 18px;
+      --rim: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.35);
+      --shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 14px 32px -10px rgba(0, 0, 0, 0.7);
+      --glass: rgba(9, 9, 11, 0.76);
+      --ambient: radial-gradient(960px 420px at 50% -130px, rgba(59, 130, 246, 0.12), transparent 70%);
+    }
+
+    [data-theme="light"] {
+      --bg: #f6f8fb;
+      --bg-elevated: #ffffff;
+      --surface: #ffffff;
+      --surface-hover: #f8fafc;
+      --border: rgba(15, 23, 42, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.18);
+      --text: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.1);
+      --success: #059669;
+      --warning: #d97706;
+      --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.05);
+      --shadow-hover: 0 12px 26px -8px rgba(15, 23, 42, 0.12);
+      --glass: rgba(246, 248, 251, 0.82);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    [data-theme="light"] {
+      --ambient: radial-gradient(960px 420px at 50% -130px, rgba(37, 99, 235, 0.06), transparent 70%);
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg);
+      background-image: var(--ambient);
+      background-repeat: no-repeat;
+      color: var(--text);
+      line-height: 1.45;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    .hidden { display: none !important; }
+
+    /* Sticky Glass Header */
+    .header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--glass);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text);
+    }
+
+    .brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #3b82f6, #10b981);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      box-shadow: 0 3px 10px rgba(59, 130, 246, 0.28);
+      flex-shrink: 0;
+    }
+
+    .brand-name {
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .offline-dot-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      cursor: pointer;
+      transition: border-color 0.15s;
+    }
+
+    .offline-dot-pill:hover { border-color: var(--border-strong); }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--success);
+    }
+
+    .offline-dot-pill.offline .dot { background: var(--warning); }
+
+    .icon-action {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-secondary);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: color 0.15s, border-color 0.15s, background 0.15s;
+    }
+
+    .icon-action:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
+      background: var(--surface-hover);
+    }
+
+    .btn-install {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 12px;
+      border-radius: 9px;
+      border: none;
+      background: var(--accent);
+      color: #fff;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+
+    .btn-install:hover { opacity: 0.9; }
+
+    /* Main Layout */
+    .main {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+
+    /* Command Search & Filter Bar */
+    .controls-top {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      margin-bottom: 28px;
+    }
+
+    .search-box {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 14px;
+      color: var(--text-muted);
+      pointer-events: none;
+      display: flex;
+    }
+
+    .search-input {
+      width: 100%;
+      height: 46px;
+      padding: 0 46px 0 42px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.95rem;
+      outline: none;
+      box-shadow: var(--shadow-card);
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .search-input::placeholder { color: var(--text-muted); }
+
+    .search-input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    .search-kbd {
+      position: absolute;
+      right: 12px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      padding: 2px 7px;
+      border-radius: 6px;
+      pointer-events: none;
+    }
+
+    /* Horizontal Scrollable Category Tabs */
+    .tabs-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .tabs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-bottom: 2px;
+    }
+
+    .tabs::-webkit-scrollbar { display: none; }
+
+    .tab {
+      flex-shrink: 0;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .tab:hover {
+      color: var(--text);
+      background: var(--surface);
+    }
+
+    .tab.active {
+      background: var(--text);
+      color: var(--bg);
+    }
+
+    .tool-count {
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    /* Section Blocks */
+    .section { margin-bottom: 28px; }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .section-label {
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+    }
+
+    .text-btn {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-size: 0.76rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .text-btn:hover { color: var(--text); }
+
+    /* Recent Pills (Ultra-Clean) */
+    .recent-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .recent-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      text-decoration: none;
+      font-size: 0.82rem;
+      font-weight: 600;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .recent-item:hover {
+      border-color: var(--border-strong);
+      background: var(--surface-hover);
+    }
+
+    .recent-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+    }
+
+    /* Premium Minimal Tool Grid */
+    .tool-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      gap: 12px;
+    }
+
+    .tool-grid.compact {
+      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+      gap: 8px;
+    }
+
+    .tool-card {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 16px;
+      border-radius: var(--radius);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-card);
+      transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+    }
+
+    .tool-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--border-strong);
+      background: var(--surface-hover);
+      box-shadow: var(--shadow-hover);
+    }
+
+    .tool-link {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex: 1;
+      min-width: 0;
+      text-decoration: none;
+      color: inherit;
+    }
+
+    .tool-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 11px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .tool-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .tool-title-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 2px;
+    }
+
+    .tool-title {
+      font-size: 0.94rem;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .soon-pill {
+      font-size: 0.64rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(245, 158, 11, 0.15);
+      color: var(--warning);
+      flex-shrink: 0;
+    }
+
+    .tool-tagline {
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pin-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      opacity: 0.35;
+      transition: opacity 0.15s, color 0.15s, background 0.15s, border-color 0.15s;
+    }
+
+    .tool-card:hover .pin-btn,
+    .pin-btn.active {
+      opacity: 1;
+    }
+
+    .pin-btn:hover {
+      background: var(--bg);
+      border-color: var(--border);
+      color: var(--text);
+    }
+
+    .pin-btn.active {
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    /* Compact Density */
+    .tool-grid.compact .tool-card {
+      padding: 11px 12px;
+      gap: 10px;
+    }
+    .tool-grid.compact .tool-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+    }
+    .tool-grid.compact .tool-tagline { display: none; }
+
+    .empty-state {
+      text-align: center;
+      padding: 48px 20px;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+    }
+
+    /* Minimal Footer */
+    .footer {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 0 20px 36px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 0.76rem;
+      color: var(--text-muted);
+    }
+
+    /* Settings & Offline Modal (keeps main screen 100% clutter-free) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(0, 0, 0, 0.58);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .modal {
+      width: 100%;
+      max-width: 440px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .modal-head h2 {
+      font-size: 1rem;
+      font-weight: 700;
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 0;
+      border-top: 1px solid var(--border);
+    }
+
+    .setting-row:first-of-type { border-top: none; padding-top: 0; }
+
+    .setting-info strong {
+      display: block;
+      font-size: 0.86rem;
+      font-weight: 600;
+    }
+
+    .setting-info span {
+      display: block;
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    .btn-sm {
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .btn-sm:hover:not(:disabled) {
+      background: var(--surface-hover);
+      border-color: var(--accent);
+    }
+
+    .btn-sm:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .segmented {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+    }
+
+    .segmented button {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      padding: 5px 10px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .segmented button.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%) translateY(16px);
+      background: var(--bg-elevated);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 200;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+
+    .toast.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    @media (max-width: 600px) {
+      .header-inner { padding: 10px 16px; }
+      .main { padding: 20px 16px 48px; }
+      .tool-grid { grid-template-columns: 1fr; }
+      .pin-btn { opacity: 0.7; }
+      .search-kbd { display: none; }
+    }
+
+    /* Fit fixes: no sideways scroll on phones, no cut-off card text */
+    .tool-grid { grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); }
+    .tool-grid.compact { grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); }
+    .tool-title, .tool-tagline { white-space: normal; overflow: visible; }
+    .tool-tagline { line-height: 1.4; }
+    .controls-top, .tabs-row, .tabs { min-width: 0; }
+    @media (max-width: 600px) {
+      .tool-grid, .tool-grid.compact { grid-template-columns: minmax(0, 1fr); }
+    }
+    /* Fit fixes: no sideways scroll on phones, no cut-off card text */
+    .tool-grid { grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); }
+    .tool-grid.compact { grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); }
+    .tool-title, .tool-tagline { white-space: normal; overflow: visible; }
+    .tool-tagline { line-height: 1.4; }
+    .controls-top, .tabs-row, .tabs { min-width: 0; }
+    .dev-credit-btn {
+      background: none; border: none; padding: 0; font: inherit;
+      color: var(--text-secondary); font-weight: 600; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 5px; transition: color 0.15s;
+    }
+    .dev-credit-btn:hover { color: var(--accent); }
+    @media (max-width: 600px) {
+      .tool-grid, .tool-grid.compact { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <!-- Clean Sticky Header -->
+  <header class="header">
+    <div class="header-inner">
+      <a class="brand" href="./index.html">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="12" height="15" rx="2.5"></rect>
+            <path d="M9 9h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-1"></path>
+          </svg>
+        </div>
+        <span class="brand-name">LocalOffice</span>
+      </a>
+
+      <div class="header-right">
+        <button type="button" class="offline-dot-pill" id="networkPill" title="Offline & storage status">
+          <span class="dot"></span>
+          <span id="networkText">Local</span>
+        </button>
+
+        <button type="button" class="btn-install hidden" id="installBtn">Install</button>
+
+        <button type="button" class="icon-action" id="themeToggle" title="Toggle theme" aria-label="Toggle theme"></button>
+
+        <button type="button" class="icon-action" id="openSettingsBtn" title="Settings & Offline Cache" aria-label="Settings">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="main">
+    <!-- Command Search + Category Tabs -->
+    <section class="controls-top">
+      <div class="search-box">
+        <span class="search-icon" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+        </span>
+        <input
+          type="search"
+          id="searchInput"
+          class="search-input"
+          placeholder="Search tools, formats, or tasks (e.g. 200kb, pptx, scan, exif)..."
+          autocomplete="off"
+        />
+        <span class="search-kbd">/</span>
+      </div>
+
+      <div class="tabs-row">
+        <div class="tabs" id="filterChips" role="tablist"></div>
+        <span class="tool-count" id="catalogCount"></span>
+      </div>
+    </section>
+
+    <!-- Pinned Shelf -->
+    <section class="section hidden" id="pinnedSection">
+      <div class="section-head">
+        <span class="section-label">Pinned</span>
+      </div>
+      <div class="tool-grid" id="pinnedGrid"></div>
+    </section>
+
+    <!-- Recently Used Strip -->
+    <section class="section hidden" id="recentSection">
+      <div class="section-head">
+        <span class="section-label">Recent</span>
+        <button type="button" class="text-btn" id="clearRecentBtn">Clear</button>
+      </div>
+      <div class="recent-row" id="recentStrip"></div>
+    </section>
+
+    <!-- Tool Grid -->
+    <section class="section">
+      <div class="section-head">
+        <span class="section-label" id="catalogHeading">All Tools</span>
+      </div>
+      <div class="tool-grid" id="toolGrid"></div>
+      <div class="empty-state hidden" id="emptyState">
+        No tools match your search.
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>100% on-device • <button type="button" class="dev-credit-btn" id="openDevFooterBtn">Developed by Sahil Kumar Rout ↗</button></span>
+    <span id="swStatus">Checking offline cache...</span>
+  </footer>
+
+  <!-- Settings & Offline Modal -->
+  <div class="modal-backdrop hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="settingsTitle">Settings &amp; Offline</h2>
+        <button type="button" class="icon-action" id="closeSettingsBtn" aria-label="Close settings">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <strong>Card Density</strong>
+            <span>Switch between detailed or compact grid</span>
+          </div>
+          <div class="segmented" role="group" aria-label="Card density">
+            <button id="viewGridBtn" class="active" type="button">Normal</button>
+            <button id="viewCompactBtn" type="button">Compact</button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <strong>Offline Cache</strong>
+            <span id="modalOfflineInfo">Pre-download all tools &amp; libraries</span>
+          </div>
+          <button type="button" class="btn-sm" id="warmOfflineBtn">Sync Now</button>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <strong>Persistent Storage</strong>
+            <span id="storageStats">Checking device quota...</span>
+          </div>
+          <button type="button" class="btn-sm" id="persistBtn">Lock</button>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <strong>Developer</strong>
+            <span>Sahil Kumar Rout • LocalOffice</span>
+          </div>
+          <button type="button" class="btn-sm" id="openDevModalBtn">View Card</button>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <strong>Settings Backup</strong>
+            <span>Export or restore pinned tools &amp; theme</span>
+          </div>
+          <div style="display: flex; gap: 6px;">
+            <button type="button" class="btn-sm" id="exportBackupBtn">Export</button>
+            <button type="button" class="btn-sm" id="importBackupBtn">Import</button>
+            <input type="file" id="importFileInput" accept="application/json" class="hidden" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      // Crisp inline SVG icon library (consistent across Android, iOS, Windows & macOS)
+      const ICONS = {
+        slides:   '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>',
+        compress: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>',
+        gallery:  '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>',
+        layers:   '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>',
+        camera:   '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>',
+        idcard:   '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="12" r="2"/><line x1="13" y1="10" x2="18" y2="10"/><line x1="13" y1="14" x2="17" y2="14"/></svg>',
+        pen:      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>',
+        shield:   '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>',
+        scan:     '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>',
+        default:  '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>',
+        pin:      '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="17" x2="12" y2="22"/><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"/></svg>',
+        sun:      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>',
+        moon:     '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>'
+      };
+
+      function getToolIconMarkup(tool) {
+        if (tool.icon && ICONS[tool.icon]) return ICONS[tool.icon];
+        if (tool.icon && tool.icon.length <= 4) return escapeHtml(tool.icon);
+        return ICONS.default;
+      }
+
+      // ============================================================
+      // 1. High-Capacity IndexedDB Storage Engine
+      // ============================================================
+      const DB_NAME = "LocalOfficeDB";
+      const DB_VERSION = 1;
+      const STORE_NAME = "kv_store";
+
+      const StorageEngine = {
+        db: null,
+        async init() {
+          if (!("indexedDB" in window)) return;
+          return new Promise((resolve) => {
+            try {
+              const req = indexedDB.open(DB_NAME, DB_VERSION);
+              req.onupgradeneeded = (e) => {
+                const db = e.target.result;
+                if (!db.objectStoreNames.contains(STORE_NAME)) {
+                  db.createObjectStore(STORE_NAME);
+                }
+              };
+              req.onsuccess = (e) => { this.db = e.target.result; resolve(); };
+              req.onerror = () => resolve();
+            } catch (_) { resolve(); }
+          });
+        },
+        async get(key, fallback = null) {
+          if (this.db) {
+            try {
+              const val = await new Promise((resolve, reject) => {
+                const tx = this.db.transaction(STORE_NAME, "readonly");
+                const req = tx.objectStore(STORE_NAME).get(key);
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => reject(req.error);
+              });
+              if (val !== undefined) return val;
+            } catch (_) {}
+          }
+          try {
+            const raw = localStorage.getItem(`lo_${key}`);
+            return raw !== null ? JSON.parse(raw) : fallback;
+          } catch (_) { return fallback; }
+        },
+        async set(key, value) {
+          try { localStorage.setItem(`lo_${key}`, JSON.stringify(value)); } catch (_) {}
+          if (!this.db) return;
+          return new Promise((resolve) => {
+            try {
+              const tx = this.db.transaction(STORE_NAME, "readwrite");
+              tx.objectStore(STORE_NAME).put(value, key);
+              tx.oncomplete = () => resolve();
+              tx.onerror = () => resolve();
+            } catch (_) { resolve(); }
+          });
+        }
+      };
+
+      // ============================================================
+      // 2. Load Registry & State
+      // ============================================================
+      const REGISTRY = window.LOCALOFFICE_REGISTRY || {
+        categories: [{ id: "all", label: "All" }],
+        tools: []
+      };
+      const CATEGORIES = REGISTRY.categories;
+      const TOOLS = REGISTRY.tools;
+      const VALID_IDS = new Set(TOOLS.map((t) => t.id));
+
+      const state = {
+        activeCategory: "all",
+        searchQuery: "",
+        viewMode: "grid",
+        pinnedIds: [],
+        recentIds: []
+      };
+
+      const els = {
+        themeToggle: document.getElementById("themeToggle"),
+        networkPill: document.getElementById("networkPill"),
+        networkText: document.getElementById("networkText"),
+        installBtn: document.getElementById("installBtn"),
+        openSettingsBtn: document.getElementById("openSettingsBtn"),
+        closeSettingsBtn: document.getElementById("closeSettingsBtn"),
+        settingsModal: document.getElementById("settingsModal"),
+        searchInput: document.getElementById("searchInput"),
+        viewGridBtn: document.getElementById("viewGridBtn"),
+        viewCompactBtn: document.getElementById("viewCompactBtn"),
+        filterChips: document.getElementById("filterChips"),
+        pinnedSection: document.getElementById("pinnedSection"),
+        pinnedGrid: document.getElementById("pinnedGrid"),
+        recentSection: document.getElementById("recentSection"),
+        recentStrip: document.getElementById("recentStrip"),
+        clearRecentBtn: document.getElementById("clearRecentBtn"),
+        catalogHeading: document.getElementById("catalogHeading"),
+        catalogCount: document.getElementById("catalogCount"),
+        toolGrid: document.getElementById("toolGrid"),
+        emptyState: document.getElementById("emptyState"),
+        storageStats: document.getElementById("storageStats"),
+        modalOfflineInfo: document.getElementById("modalOfflineInfo"),
+        persistBtn: document.getElementById("persistBtn"),
+        exportBackupBtn: document.getElementById("exportBackupBtn"),
+        importBackupBtn: document.getElementById("importBackupBtn"),
+        importFileInput: document.getElementById("importFileInput"),
+        warmOfflineBtn: document.getElementById("warmOfflineBtn"),
+        swStatus: document.getElementById("swStatus"),
+        toast: document.getElementById("toast")
+      };
+
+      let toastTimer = null;
+      function showToast(msg) {
+        els.toast.textContent = msg;
+        els.toast.classList.add("visible");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => els.toast.classList.remove("visible"), 2600);
+      }
+
+      function recordRecent(toolId) {
+        state.recentIds = [toolId, ...state.recentIds.filter((id) => id !== toolId)].slice(0, 5);
+        StorageEngine.set("recentIds", state.recentIds);
+      }
+
+      // ============================================================
+      // 3. Theme & Settings Modal
+      // ============================================================
+      function applyTheme(theme) {
+        document.documentElement.setAttribute("data-theme", theme);
+        els.themeToggle.innerHTML = theme === "dark" ? ICONS.sun : ICONS.moon;
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute("content", theme === "dark" ? "#09090b" : "#f6f8fb");
+        try { localStorage.setItem("localoffice_theme", theme); } catch (_) {}
+      }
+
+      (function initTheme() {
+        let saved = "dark";
+        try { saved = localStorage.getItem("localoffice_theme") || "dark"; } catch (_) {}
+        applyTheme(saved);
+      })();
+
+      els.themeToggle.addEventListener("click", () => {
+        const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        applyTheme(next);
+      });
+
+      function openSettings() {
+        els.settingsModal.classList.remove("hidden");
+        updateStorageStats();
+      }
+      function closeSettings() {
+        els.settingsModal.classList.add("hidden");
+      }
+
+      els.openSettingsBtn.addEventListener("click", openSettings);
+      els.networkPill.addEventListener("click", openSettings);
+      els.closeSettingsBtn.addEventListener("click", closeSettings);
+      els.settingsModal.addEventListener("click", (e) => {
+        if (e.target === els.settingsModal) closeSettings();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !els.settingsModal.classList.contains("hidden")) closeSettings();
+      });
+
+      // ============================================================
+      // 4. Clean Render Functions
+      // ============================================================
+      // Say what is wrong if the tool list file did not load
+      if (!TOOLS.length) {
+        els.emptyState.textContent = "Tool list not found. Put tools-registry.js inside a folder named “shared”, next to index.html, then reload.";
+      }
+
+      if (!TOOLS.length) {
+        els.emptyState.textContent = "Tool list not found. Put tools-registry.js inside a folder named “shared”, next to index.html, then reload.";
+      }
+
+      const openDev = () => {
+        closeSettings();
+        if (window.LocalOffice && window.LocalOffice.openDeveloperSpotlight) {
+          window.LocalOffice.openDeveloperSpotlight();
+        } else {
+          window.location.href = "./developer.html";
+        }
+      };
+      const devFooterBtn = document.getElementById("openDevFooterBtn");
+      const devModalBtn = document.getElementById("openDevModalBtn");
+      if (devFooterBtn) devFooterBtn.addEventListener("click", openDev);
+      if (devModalBtn) devModalBtn.addEventListener("click", openDev);
+
+      function renderCategories() {
+        els.filterChips.innerHTML = "";
+        CATEGORIES.forEach((cat) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.role = "tab";
+          btn.className = `tab ${state.activeCategory === cat.id ? "active" : ""}`;
+          btn.textContent = cat.label;
+          btn.addEventListener("click", () => {
+            state.activeCategory = cat.id;
+            renderCategories();
+            renderCatalog();
+          });
+          els.filterChips.appendChild(btn);
+        });
+      }
+
+      function createToolCard(tool) {
+        const isPinned = state.pinnedIds.includes(tool.id);
+        const isReady = tool.status === "ready";
+        const accent = tool.accent || "#3b82f6";
+        const tagline = tool.tagline || tool.desc;
+
+        const card = document.createElement("article");
+        card.className = "tool-card";
+        card.title = tool.desc;
+
+        card.innerHTML = `
+          <a class="tool-link" href="${isReady ? escapeHtml(tool.href) : "#"}">
+            <div class="tool-icon" style="background: ${escapeHtml(accent)}1c; color: ${escapeHtml(accent)};">
+              ${getToolIconMarkup(tool)}
+            </div>
+            <div class="tool-info">
+              <div class="tool-title-row">
+                <span class="tool-title">${escapeHtml(tool.title)}</span>
+                ${!isReady ? '<span class="soon-pill">Soon</span>' : ""}
+              </div>
+              <div class="tool-tagline">${escapeHtml(tagline)}</div>
+            </div>
+          </a>
+          <button type="button" class="pin-btn ${isPinned ? "active" : ""}" title="${isPinned ? "Unpin" : "Pin to top"}" aria-label="${isPinned ? "Unpin" : "Pin"} ${escapeHtml(tool.title)}">
+            ${ICONS.pin}
+          </button>
+        `;
+
+        card.querySelector(".pin-btn").addEventListener("click", async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (state.pinnedIds.includes(tool.id)) {
+            state.pinnedIds = state.pinnedIds.filter((id) => id !== tool.id);
+          } else {
+            state.pinnedIds = [tool.id, ...state.pinnedIds];
+          }
+          await StorageEngine.set("pinnedIds", state.pinnedIds);
+          renderAll();
+        });
+
+        card.querySelector(".tool-link").addEventListener("click", (e) => {
+          if (!isReady) {
+            e.preventDefault();
+            showToast(`"${tool.title}" is coming soon.`);
+            return;
+          }
+          recordRecent(tool.id);
+        });
+
+        return card;
+      }
+
+      function renderPinned() {
+        const pinnedTools = state.pinnedIds
+          .map((id) => TOOLS.find((t) => t.id === id))
+          .filter(Boolean);
+
+        const show = pinnedTools.length > 0 && !state.searchQuery.trim();
+        els.pinnedSection.classList.toggle("hidden", !show);
+        if (!show) return;
+
+        els.pinnedGrid.className = `tool-grid ${state.viewMode === "compact" ? "compact" : ""}`;
+        els.pinnedGrid.innerHTML = "";
+        pinnedTools.forEach((t) => els.pinnedGrid.appendChild(createToolCard(t)));
+      }
+
+      function renderRecent() {
+        const recentTools = state.recentIds
+          .map((id) => TOOLS.find((t) => t.id === id && t.status === "ready"))
+          .filter(Boolean);
+
+        const show = recentTools.length > 0 && !state.searchQuery.trim();
+        els.recentSection.classList.toggle("hidden", !show);
+        if (!show) return;
+
+        els.recentStrip.innerHTML = "";
+        recentTools.forEach((t) => {
+          const a = document.createElement("a");
+          a.className = "recent-item";
+          a.href = t.href;
+          a.innerHTML = `<span class="recent-dot" style="background:${escapeHtml(t.accent || "#3b82f6")};"></span><span>${escapeHtml(t.title)}</span>`;
+          a.addEventListener("click", () => recordRecent(t.id));
+          els.recentStrip.appendChild(a);
+        });
+      }
+
+      function renderCatalog() {
+        const q = state.searchQuery.trim().toLowerCase();
+        const terms = q ? q.split(/\s+/) : [];
+
+        const filtered = TOOLS.filter((t) => {
+          if (state.activeCategory !== "all" && !t.categories.includes(state.activeCategory)) return false;
+          if (terms.length > 0) {
+            const haystack = `${t.title} ${t.tagline || ""} ${t.desc} ${t.keywords} ${t.categories.join(" ")}`.toLowerCase();
+            return terms.every((term) => haystack.includes(term));
+          }
+          return true;
+        });
+
+        const activeCatObj = CATEGORIES.find((c) => c.id === state.activeCategory);
+        els.catalogHeading.textContent = q
+          ? `Results (${filtered.length})`
+          : (activeCatObj && activeCatObj.id !== "all" ? activeCatObj.label : "All Tools");
+        els.catalogCount.textContent = `${filtered.length} tool${filtered.length === 1 ? "" : "s"}`;
+
+        els.toolGrid.className = `tool-grid ${state.viewMode === "compact" ? "compact" : ""}`;
+        els.toolGrid.innerHTML = "";
+        els.emptyState.classList.toggle("hidden", filtered.length > 0);
+
+        filtered.forEach((t) => els.toolGrid.appendChild(createToolCard(t)));
+      }
+
+      function renderAll() {
+        renderCategories();
+        renderPinned();
+        renderRecent();
+        renderCatalog();
+      }
+
+      // ============================================================
+      // 5. Search, Shortcuts & Density Toggle
+      // ============================================================
+      els.searchInput.addEventListener("input", (e) => {
+        state.searchQuery = e.target.value;
+        renderPinned();
+        renderRecent();
+        renderCatalog();
+      });
+
+      document.addEventListener("keydown", (e) => {
+        if ((e.key === "/" && document.activeElement !== els.searchInput && els.settingsModal.classList.contains("hidden")) ||
+            ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")) {
+          e.preventDefault();
+          els.searchInput.focus();
+          els.searchInput.select();
+        }
+      });
+
+      function setViewMode(mode, shouldRender = true) {
+        state.viewMode = mode;
+        els.viewGridBtn.classList.toggle("active", mode === "grid");
+        els.viewCompactBtn.classList.toggle("active", mode === "compact");
+        StorageEngine.set("viewMode", mode);
+        if (shouldRender) {
+          renderPinned();
+          renderCatalog();
+        }
+      }
+
+      els.viewGridBtn.addEventListener("click", () => setViewMode("grid"));
+      els.viewCompactBtn.addEventListener("click", () => setViewMode("compact"));
+
+      els.clearRecentBtn.addEventListener("click", async () => {
+        state.recentIds = [];
+        await StorageEngine.set("recentIds", []);
+        renderRecent();
+      });
+
+      // ============================================================
+      // 6. Storage Quota, Persistence & Backup
+      // ============================================================
+      async function updateStorageStats() {
+        if (!navigator.storage || !navigator.storage.estimate) {
+          els.storageStats.textContent = "IndexedDB active";
+          return;
+        }
+        try {
+          const { usage = 0, quota = 0 } = await navigator.storage.estimate();
+          const persisted = navigator.storage.persisted ? await navigator.storage.persisted() : false;
+          const usedMB = (usage / (1024 * 1024)).toFixed(1);
+          const quotaGB = (quota / (1024 * 1024 * 1024)).toFixed(1);
+          els.storageStats.textContent = `${usedMB} MB used of ${quotaGB} GB • ${persisted ? "Locked" : "Standard"}`;
+          if (persisted) {
+            els.persistBtn.textContent = "Locked";
+            els.persistBtn.disabled = true;
+          }
+        } catch (_) {
+          els.storageStats.textContent = "IndexedDB active";
+        }
+      }
+
+      els.persistBtn.addEventListener("click", async () => {
+        if (!navigator.storage || !navigator.storage.persist) {
+          showToast("Persistent Storage is not supported in this browser.");
+          return;
+        }
+        const granted = await navigator.storage.persist();
+        await updateStorageStats();
+        showToast(granted ? "Offline storage locked." : "Install LocalOffice as a PWA to unlock persistent storage.");
+      });
+
+      els.exportBackupBtn.addEventListener("click", () => {
+        const backup = {
+          app: "LocalOffice",
+          exportedAt: new Date().toISOString(),
+          pinnedIds: state.pinnedIds,
+          recentIds: state.recentIds,
+          viewMode: state.viewMode,
+          theme: document.documentElement.getAttribute("data-theme")
+        };
+        const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "localoffice-settings.json";
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast("Settings exported.");
+      });
+
+      els.importBackupBtn.addEventListener("click", () => els.importFileInput.click());
+      els.importFileInput.addEventListener("change", async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        try {
+          const data = JSON.parse(await file.text());
+          if (Array.isArray(data.pinnedIds)) state.pinnedIds = data.pinnedIds.filter((id) => VALID_IDS.has(id));
+          if (Array.isArray(data.recentIds)) state.recentIds = data.recentIds.filter((id) => VALID_IDS.has(id)).slice(0, 5);
+          if (data.viewMode === "grid" || data.viewMode === "compact") setViewMode(data.viewMode, false);
+          if (data.theme === "dark" || data.theme === "light") applyTheme(data.theme);
+
+          await StorageEngine.set("pinnedIds", state.pinnedIds);
+          await StorageEngine.set("recentIds", state.recentIds);
+          renderAll();
+          showToast("Settings restored.");
+        } catch (_) {
+          showToast("Invalid backup file.");
+        }
+        els.importFileInput.value = "";
+      });
+
+      // ============================================================
+      // 7. Network, PWA Install & Service Worker
+      // ============================================================
+      function updateNetworkUI() {
+        const online = navigator.onLine;
+        els.networkPill.classList.toggle("offline", !online);
+        els.networkText.textContent = online ? "Local" : "Offline";
+      }
+      window.addEventListener("online", updateNetworkUI);
+      window.addEventListener("offline", updateNetworkUI);
+      updateNetworkUI();
+
+      let deferredPrompt = null;
+      window.addEventListener("beforeinstallprompt", (e) => {
+        e.preventDefault();
+        deferredPrompt = e;
+        els.installBtn.classList.remove("hidden");
+      });
+      els.installBtn.addEventListener("click", async () => {
+        if (!deferredPrompt) return;
+        deferredPrompt.prompt();
+        await deferredPrompt.userChoice;
+        deferredPrompt = null;
+        els.installBtn.classList.add("hidden");
+      });
+      window.addEventListener("appinstalled", () => els.installBtn.classList.add("hidden"));
+
+      const isSecureOrigin =
+        location.protocol === "https:" ||
+        location.hostname === "localhost" ||
+        location.hostname === "127.0.0.1";
+
+      function queryServiceWorker(type) {
+        return new Promise((resolve) => {
+          const worker = navigator.serviceWorker && navigator.serviceWorker.controller;
+          if (!worker) { resolve(null); return; }
+          const channel = new MessageChannel();
+          const timer = setTimeout(() => resolve(null), 8000);
+          channel.port1.onmessage = (ev) => {
+            clearTimeout(timer);
+            resolve(ev.data || null);
+          };
+          worker.postMessage({ type }, [channel.port2]);
+        });
+      }
+
+      async function refreshOfflineStatusUI() {
+        const status = await queryServiceWorker("GET_OFFLINE_STATUS");
+        if (!status) return;
+        const total = status.totalShell + status.totalCdn;
+        const cached = status.cachedShell + status.cachedCdn;
+        const ready = cached >= total;
+        els.swStatus.textContent = ready
+          ? `Offline ready (${cached}/${total})`
+          : `Offline cache: ${cached}/${total}`;
+        els.modalOfflineInfo.textContent = ready
+          ? `All ${cached}/${total} tools & libraries cached`
+          : `${cached}/${total} cached — tap Sync while online`;
+        els.warmOfflineBtn.textContent = ready ? "Synced" : "Sync Now";
+      }
+
+      els.warmOfflineBtn.addEventListener("click", async () => {
+        if (!("serviceWorker" in navigator) || !isSecureOrigin) {
+          showToast("Offline caching activates once hosted on HTTPS.");
+          return;
+        }
+        els.warmOfflineBtn.disabled = true;
+        els.warmOfflineBtn.textContent = "Syncing...";
+        try {
+          await navigator.serviceWorker.ready;
+          const status = await queryServiceWorker("WARM_OFFLINE_CACHE");
+          if (status) {
+            await refreshOfflineStatusUI();
+            showToast(`Offline sync complete (${status.cachedShell + status.cachedCdn}/${status.totalShell + status.totalCdn}).`);
+          } else {
+            showToast("Reload once to activate the offline cache.");
+          }
+        } finally {
+          els.warmOfflineBtn.disabled = false;
+        }
+      });
+
+      if ("serviceWorker" in navigator && isSecureOrigin) {
+        window.addEventListener("load", async () => {
+          try {
+            await navigator.serviceWorker.register("./sw.js", { scope: "./" });
+            await navigator.serviceWorker.ready;
+            await refreshOfflineStatusUI();
+          } catch (_) {
+            els.swStatus.textContent = "Offline cache unavailable";
+          }
+        });
+        navigator.serviceWorker.addEventListener("controllerchange", refreshOfflineStatusUI);
+      } else {
+        els.swStatus.textContent = "Offline cache ready on HTTPS";
+      }
+
+      // ============================================================
+      // 8. Boot Sequence
+      // ============================================================
+      (async function boot() {
+        await StorageEngine.init();
+        state.pinnedIds = (await StorageEngine.get("pinnedIds", [])).filter((id) => VALID_IDS.has(id));
+        state.recentIds = (await StorageEngine.get("recentIds", [])).filter((id) => VALID_IDS.has(id));
+        state.viewMode = await StorageEngine.get("viewMode", "grid");
+
+        els.viewGridBtn.classList.toggle("active", state.viewMode === "grid");
+        els.viewCompactBtn.classList.toggle("active", state.viewMode === "compact");
+
+        renderAll();
+        updateStorageStats();
+      })();
+    })();
+  </script>
+</body>
+</html>
