@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Amount in Words &amp; Age/Date Calculator — LocalOffice</title>
+
+  <link rel="stylesheet" href="../shared/styles.css" />
+  <script src="../shared/utils.js"></script>
+
+  <style>
+    .tab-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      padding: 9px 16px;
+      border-radius: 10px;
+      font-size: 0.86rem;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .big-input {
+      font-size: 1.35rem !important;
+      font-weight: 700;
+      padding: 13px 16px !important;
+      letter-spacing: 0.02em;
+    }
+    .output-box {
+      margin-top: 16px;
+      padding: 18px;
+      border-radius: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+    .formatted-num {
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 6px;
+    }
+    .words-output {
+      font-size: 1.18rem;
+      font-weight: 700;
+      line-height: 1.45;
+      color: var(--text);
+      min-height: 32px;
+    }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .stat-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .stat-card span {
+      display: block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .stat-card strong {
+      font-size: 1.25rem;
+      color: var(--text);
+    }
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    .checkbox-row input { width: 17px; height: 17px; accent-color: var(--accent); cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="topbar-left">
+        <a href="../index.html" class="back-link">← All Tools</a>
+        <div class="page-title">
+          <h1>Amount in Words &amp; Age / Date Calculator</h1>
+          <p>Convert ₹ figures into words (Lakhs &amp; Crores) and calculate exact ages &amp; date gaps for office forms.</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="status-pill" id="networkPill">
+          <span class="status-dot"></span>
+          <span id="networkText">Online • 100% Local</span>
+        </div>
+        <button class="btn" id="themeToggle" aria-label="Toggle color theme">☀ Light</button>
+      </div>
+    </header>
+
+    <div class="tab-row">
+      <button type="button" class="tab-btn active" id="tabAmountBtn">₹ Amount in Words</button>
+      <button type="button" class="tab-btn" id="tabAgeBtn">📅 Age &amp; Date Gap</button>
+      <button type="button" class="tab-btn" id="tabShiftBtn">➕ Add / Subtract Days</button>
+    </div>
+
+    <!-- TAB 1: Amount in Words -->
+    <section class="panel" id="amountSection">
+      <div class="panel-title">Enter Amount or Number</div>
+      <input
+        type="text"
+        id="amountInput"
+        class="big-input"
+        inputmode="decimal"
+        placeholder="e.g., 125450.75"
+        value="125000"
+      />
+
+      <div class="controls-grid" style="margin-top: 14px;">
+        <div class="control-group">
+          <label for="numSystem">Numbering System</label>
+          <select id="numSystem">
+            <option value="indian" selected>Indian (Lakh / Crore)</option>
+            <option value="intl">International (Million / Billion)</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="currencyStyle">Currency Label</label>
+          <select id="currencyStyle">
+            <option value="inr" selected>Indian Rupees (Rupees ... Paise Only)</option>
+            <option value="usd">US Dollars (Dollars ... Cents Only)</option>
+            <option value="plain">Plain Number (No Currency)</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="caseStyle">Text Case</label>
+          <select id="caseStyle">
+            <option value="title" selected>Title Case (Bills &amp; Vouchers)</option>
+            <option value="upper">UPPERCASE (Cheques)</option>
+            <option value="sentence">Sentence case</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="output-box">
+        <div class="formatted-num" id="formattedNum">₹ 1,25,000</div>
+        <div class="words-output" id="wordsOutput"></div>
+        <div class="toolbar" style="margin-top: 14px;">
+          <button type="button" class="btn btn-primary btn-sm" id="copyWordsBtn">📋 Copy Words</button>
+          <button type="button" class="btn btn-sm" id="clearAmountBtn">Clear</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: Exact Age & Date Difference -->
+    <section class="panel hidden" id="ageSection">
+      <div class="panel-title">Exact Age / Service Duration Calculator</div>
+      <div class="controls-grid">
+        <div class="control-group">
+          <label for="startDate">Date of Birth / Start Date</label>
+          <input type="date" id="startDate" />
+        </div>
+
+        <div class="control-group">
+          <label for="endDate">As on Date / End Date</label>
+          <input type="date" id="endDate" />
+        </div>
+
+        <div class="control-group">
+          <label>Counting Rule</label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="includeEndCheck" />
+            Include end date (+1 day for leave/service)
+          </label>
+        </div>
+      </div>
+
+      <div class="output-box" id="ageResultBox">
+        <div class="formatted-num">Exact Duration</div>
+        <div class="words-output" id="ageHeadline">Select dates above</div>
+        <div class="stats-grid">
+          <div class="stat-card"><span>Total Days</span><strong id="statDays">-</strong></div>
+          <div class="stat-card"><span>Total Weeks</span><strong id="statWeeks">-</strong></div>
+          <div class="stat-card"><span>Total Months</span><strong id="statMonths">-</strong></div>
+          <div class="stat-card"><span>Next Anniversary / Birthday</span><strong id="statNext">-</strong></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Add / Subtract Days, Months, Years -->
+    <section class="panel hidden" id="shiftSection">
+      <div class="panel-title">Calculate Future or Past Date</div>
+      <div class="controls-grid">
+        <div class="control-group">
+          <label for="baseDate">Starting Date</label>
+          <input type="date" id="baseDate" />
+        </div>
+
+        <div class="control-group">
+          <label for="shiftOp">Operation</label>
+          <select id="shiftOp">
+            <option value="add" selected>Add (+)</option>
+            <option value="sub">Subtract (−)</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="shiftYears">Years</label>
+          <input type="number" id="shiftYears" min="0" max="200" value="0" />
+        </div>
+
+        <div class="control-group">
+          <label for="shiftMonths">Months</label>
+          <input type="number" id="shiftMonths" min="0" max="1200" value="0" />
+        </div>
+
+        <div class="control-group">
+          <label for="shiftDays">Days</label>
+          <input type="number" id="shiftDays" min="0" max="50000" value="90" />
+        </div>
+      </div>
+
+      <div class="output-box">
+        <div class="formatted-num">Resulting Date</div>
+        <div class="words-output" id="shiftResult">-</div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const LO = window.LocalOffice;
+      LO.initTheme("themeToggle");
+      LO.initNetworkStatus("networkPill", "networkText");
+
+      // --- Tab Switching ---
+      const tabs = [
+        { btn: document.getElementById("tabAmountBtn"), sec: document.getElementById("amountSection") },
+        { btn: document.getElementById("tabAgeBtn"),    sec: document.getElementById("ageSection") },
+        { btn: document.getElementById("tabShiftBtn"),  sec: document.getElementById("shiftSection") }
+      ];
+      tabs.forEach((t) => {
+        t.btn.addEventListener("click", () => {
+          tabs.forEach((x) => {
+            x.btn.classList.toggle("active", x === t);
+            x.sec.classList.toggle("hidden", x !== t);
+          });
+        });
+      });
+
+      // ============================================================
+      // 1. Amount in Words Engine (BigInt-safe, zero float rounding errors)
+      // ============================================================
+      const ONES = [
+        "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+        "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen",
+        "Seventeen", "Eighteen", "Nineteen"
+      ];
+      const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+
+      function twoDigits(n) {
+        if (n < 20) return ONES[n];
+        const t = TENS[Math.floor(n / 10)];
+        const o = ONES[n % 10];
+        return o ? `${t} ${o}` : t;
+      }
+
+      function threeDigits(n) {
+        const h = Math.floor(n / 100);
+        const rem = n % 100;
+        const parts = [];
+        if (h) parts.push(`${ONES[h]} Hundred`);
+        if (rem) parts.push(twoDigits(rem));
+        return parts.join(" ");
+      }
+
+      function toIndianWords(numBig) {
+        if (numBig === 0n) return "Zero";
+        const parts = [];
+        const crore = numBig / 10000000n;
+        let rem = Number(numBig % 10000000n);
+        if (crore > 0n) parts.push(`${toIndianWords(crore)} Crore`);
+        const lakh = Math.floor(rem / 100000);
+        rem %= 100000;
+        if (lakh > 0) parts.push(`${twoDigits(lakh)} Lakh`);
+        const thousand = Math.floor(rem / 1000);
+        rem %= 1000;
+        if (thousand > 0) parts.push(`${twoDigits(thousand)} Thousand`);
+        if (rem > 0) parts.push(threeDigits(rem));
+        return parts.join(" ");
+      }
+
+      function toIntlWords(numBig) {
+        if (numBig === 0n) return "Zero";
+        const scales = ["", "Thousand", "Million", "Billion", "Trillion", "Quadrillion"];
+        const parts = [];
+        let n = numBig;
+        let idx = 0;
+        while (n > 0n && idx < scales.length) {
+          const chunk = Number(n % 1000n);
+          if (chunk > 0) {
+            const label = scales[idx] ? ` ${scales[idx]}` : "";
+            parts.unshift(`${threeDigits(chunk)}${label}`);
+          }
+          n /= 1000n;
+          idx++;
+        }
+        return parts.join(" ");
+      }
+
+      function formatIndianNumberString(intStr) {
+        if (intStr.length <= 3) return intStr;
+        const last3 = intStr.slice(-3);
+        const rest = intStr.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",");
+        return `${rest},${last3}`;
+      }
+
+      const amountInput = document.getElementById("amountInput");
+      const numSystem = document.getElementById("numSystem");
+      const currencyStyle = document.getElementById("currencyStyle");
+      const caseStyle = document.getElementById("caseStyle");
+      const formattedNum = document.getElementById("formattedNum");
+      const wordsOutput = document.getElementById("wordsOutput");
+
+      function updateAmount() {
+        const raw = amountInput.value.replace(/[,₹$\s]/g, "").trim();
+        if (!raw || !/^\d+(\.\d*)?$/.test(raw)) {
+          formattedNum.textContent = "Enter a valid positive number";
+          wordsOutput.textContent = "";
+          return;
+        }
+        const [intPartRaw, decPartRaw = ""] = raw.split(".");
+        const intClean = intPartRaw.replace(/^0+/, "") || "0";
+        if (intClean.length > 15) {
+          formattedNum.textContent = "Maximum 15 digits supported";
+          wordsOutput.textContent = "";
+          return;
+        }
+
+        const intBig = BigInt(intClean);
+        const dec2 = decPartRaw ? parseInt(decPartRaw.padEnd(2, "0").slice(0, 2), 10) : 0;
+
+        const isIndian = numSystem.value === "indian";
+        const cur = currencyStyle.value;
+        const symbol = cur === "inr" ? "₹ " : cur === "usd" ? "$ " : "";
+        const formattedInt = isIndian
+          ? formatIndianNumberString(intClean)
+          : intClean.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+        formattedNum.textContent = `${symbol}${formattedInt}${decPartRaw ? "." + decPartRaw.slice(0, 2) : ""}`;
+
+        const mainWords = isIndian ? toIndianWords(intBig) : toIntlWords(intBig);
+        let fullText = "";
+
+        if (cur === "inr") {
+          const major = intBig === 1n ? "Rupee" : "Rupees";
+          const minor = dec2 === 1 ? "Paisa" : "Paise";
+          fullText = dec2 > 0
+            ? `${major} ${mainWords} and ${twoDigits(dec2)} ${minor} Only`
+            : `${major} ${mainWords} Only`;
+        } else if (cur === "usd") {
+          const major = intBig === 1n ? "Dollar" : "Dollars";
+          const minor = dec2 === 1 ? "Cent" : "Cents";
+          fullText = dec2 > 0
+            ? `${mainWords} ${major} and ${twoDigits(dec2)} ${minor} Only`
+            : `${mainWords} ${major} Only`;
+        } else {
+          fullText = dec2 > 0
+            ? `${mainWords} Point ${decPartRaw.slice(0, 2).split("").map((d) => d === "0" ? "Zero" : ONES[Number(d)]).join(" ")}`
+            : mainWords;
+        }
+
+        if (caseStyle.value === "upper") fullText = fullText.toUpperCase();
+        else if (caseStyle.value === "sentence") fullText = fullText.charAt(0).toUpperCase() + fullText.slice(1).toLowerCase();
+
+        wordsOutput.textContent = fullText;
+      }
+
+      [amountInput, numSystem, currencyStyle, caseStyle].forEach((el) => el.addEventListener("input", updateAmount));
+      document.getElementById("copyWordsBtn").addEventListener("click", async () => {
+        if (!wordsOutput.textContent) return;
+        try {
+          await navigator.clipboard.writeText(wordsOutput.textContent);
+          LO.showToast("Copied amount in words!");
+        } catch (_) {
+          LO.showToast("Select and copy the text manually.");
+        }
+      });
+      document.getElementById("clearAmountBtn").addEventListener("click", () => {
+        amountInput.value = "";
+        updateAmount();
+        amountInput.focus();
+      });
+      updateAmount();
+
+      // ============================================================
+      // 2. Exact Age & Date Difference Calculator (UTC-safe, no DST drift)
+      // ============================================================
+      const startDateEl = document.getElementById("startDate");
+      const endDateEl = document.getElementById("endDate");
+      const includeEndCheck = document.getElementById("includeEndCheck");
+      const ageHeadline = document.getElementById("ageHeadline");
+      const statDays = document.getElementById("statDays");
+      const statWeeks = document.getElementById("statWeeks");
+      const statMonths = document.getElementById("statMonths");
+      const statNext = document.getElementById("statNext");
+
+      function toIsoDate(d) {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        return `${y}-${m}-${day}`;
+      }
+
+      function parseUtcDate(str) {
+        if (!str) return null;
+        const [y, m, d] = str.split("-").map(Number);
+        return new Date(Date.UTC(y, m - 1, d));
+      }
+
+      const today = new Date();
+      endDateEl.value = toIsoDate(today);
+      startDateEl.value = "1995-01-01";
+
+      function updateAge() {
+        const d1 = parseUtcDate(startDateEl.value);
+        let d2 = parseUtcDate(endDateEl.value);
+        if (!d1 || !d2) return;
+
+        if (includeEndCheck.checked) {
+          d2 = new Date(d2.getTime() + 86400000);
+        }
+
+        if (d2 < d1) {
+          ageHeadline.textContent = "End date must be on or after start date";
+          statDays.textContent = statWeeks.textContent = statMonths.textContent = statNext.textContent = "-";
+          return;
+        }
+
+        let years = d2.getUTCFullYear() - d1.getUTCFullYear();
+        let months = d2.getUTCMonth() - d1.getUTCMonth();
+        let days = d2.getUTCDate() - d1.getUTCDate();
+
+        if (days < 0) {
+          months -= 1;
+          // Days in the month preceding d2
+          const prevMonthDays = new Date(Date.UTC(d2.getUTCFullYear(), d2.getUTCMonth(), 0)).getUTCDate();
+          days += prevMonthDays;
+        }
+        if (months < 0) {
+          years -= 1;
+          months += 12;
+        }
+
+        const totalDays = Math.round((d2.getTime() - d1.getTime()) / 86400000);
+        const totalWeeks = Math.floor(totalDays / 7);
+        const remDays = totalDays % 7;
+
+        ageHeadline.textContent = `${years} Year${years === 1 ? "" : "s"}, ${months} Month${months === 1 ? "" : "s"}, ${days} Day${days === 1 ? "" : "s"}`;
+        statDays.textContent = totalDays.toLocaleString("en-IN");
+        statWeeks.textContent = `${totalWeeks.toLocaleString("en-IN")}w ${remDays}d`;
+        statMonths.textContent = `${(years * 12 + months).toLocaleString("en-IN")} mo ${days}d`;
+
+        // Next birthday / anniversary from endDate
+        let nextAnn = new Date(Date.UTC(d2.getUTCFullYear(), d1.getUTCMonth(), d1.getUTCDate()));
+        if (nextAnn <= d2) {
+          nextAnn = new Date(Date.UTC(d2.getUTCFullYear() + 1, d1.getUTCMonth(), d1.getUTCDate()));
+        }
+        const daysToNext = Math.round((nextAnn.getTime() - d2.getTime()) / 86400000);
+        statNext.textContent = `In ${daysToNext} day${daysToNext === 1 ? "" : "s"}`;
+      }
+
+      [startDateEl, endDateEl, includeEndCheck].forEach((el) => el.addEventListener("change", updateAge));
+      updateAge();
+
+      // ============================================================
+      // 3. Add / Subtract Days, Months, Years
+      // ============================================================
+      const baseDateEl = document.getElementById("baseDate");
+      const shiftOp = document.getElementById("shiftOp");
+      const shiftYears = document.getElementById("shiftYears");
+      const shiftMonths = document.getElementById("shiftMonths");
+      const shiftDays = document.getElementById("shiftDays");
+      const shiftResult = document.getElementById("shiftResult");
+
+      baseDateEl.value = toIsoDate(today);
+
+      function updateShift() {
+        const d = parseUtcDate(baseDateEl.value);
+        if (!d) return;
+        const sign = shiftOp.value === "sub" ? -1 : 1;
+        const y = (parseInt(shiftYears.value, 10) || 0) * sign;
+        const m = (parseInt(shiftMonths.value, 10) || 0) * sign;
+        const day = (parseInt(shiftDays.value, 10) || 0) * sign;
+
+        const out = new Date(Date.UTC(d.getUTCFullYear() + y, d.getUTCMonth() + m, d.getUTCDate() + day));
+        shiftResult.textContent = out.toLocaleDateString("en-IN", {
+          weekday: "long",
+          day: "2-digit",
+          month: "long",
+          year: "numeric",
+          timeZone: "UTC"
+        });
+      }
+
+      [baseDateEl, shiftOp, shiftYears, shiftMonths, shiftDays].forEach((el) => el.addEventListener("input", updateShift));
+      updateShift();
+    })();
+  </script>
+</body>
+</html>

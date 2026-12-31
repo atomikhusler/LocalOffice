@@ -1,0 +1,1561 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#09090b" />
+  <title>Smart PDF Memo Writer — LocalOffice</title>
+
+  <link rel="stylesheet" href="../shared/styles.css" />
+  <script src="../shared/utils.js"></script>
+
+  <!-- UMD builds: cached offline by Service Worker & work directly via file:// -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+
+  <style>
+    .start-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .viewer-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .page-badge {
+      font-size: 0.84rem;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+
+    .inspector-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      margin-bottom: 12px;
+      border-radius: 10px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--accent);
+    }
+    .slider-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+    }
+    .range-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .range-inline input[type="range"] {
+      width: 110px;
+      accent-color: var(--accent);
+    }
+    .range-inline strong {
+      color: var(--text);
+      min-width: 34px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pdf-stage-wrap {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      justify-content: center;
+      overflow: auto;
+      min-height: 360px;
+    }
+    .pdf-canvas-box {
+      position: relative;
+      display: inline-block;
+      line-height: 0;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      user-select: none;
+      touch-action: none;
+      background: #ffffff;
+    }
+    #pdfCanvas {
+      display: block;
+      max-width: 100%;
+      height: auto;
+    }
+
+    .memo-overlay {
+      position: absolute;
+      border: 1.5px dashed rgba(59, 130, 246, 0.75);
+      cursor: move;
+      touch-action: none;
+      box-sizing: border-box;
+    }
+    .memo-overlay.active {
+      border: 2px solid var(--accent);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
+      z-index: 10;
+    }
+    .memo-overlay img {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: fill;
+      pointer-events: none;
+    }
+    .ov-actions {
+      position: absolute;
+      top: -13px;
+      right: -8px;
+      display: flex;
+      gap: 4px;
+      z-index: 12;
+    }
+    .ov-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 1.5px solid #fff;
+      color: #fff;
+      font-size: 0.7rem;
+      font-weight: 800;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+    }
+    .ov-edit { background: var(--accent); }
+    .ov-del  { background: var(--danger); }
+
+    .resize-e {
+      position: absolute;
+      top: 50%;
+      right: -7px;
+      transform: translateY(-50%);
+      width: 12px;
+      height: 28px;
+      border-radius: 6px;
+      background: var(--accent);
+      border: 2px solid #fff;
+      cursor: ew-resize;
+      touch-action: none;
+    }
+    .resize-s {
+      position: absolute;
+      left: 50%;
+      bottom: -7px;
+      transform: translateX(-50%);
+      width: 28px;
+      height: 12px;
+      border-radius: 6px;
+      background: var(--accent);
+      border: 2px solid #fff;
+      cursor: ns-resize;
+      touch-action: none;
+    }
+    .resize-se {
+      position: absolute;
+      right: -7px;
+      bottom: -7px;
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      background: var(--success);
+      border: 2px solid #fff;
+      cursor: nwse-resize;
+      touch-action: none;
+    }
+
+    /* Adaptive Composer Modal (Centered on PC/Tablet, Bottom Sheet on Mobile) */
+    .composer-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 120;
+      background: rgba(5, 6, 10, 0.74);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .composer-modal {
+      width: 100%;
+      max-width: 720px;
+      max-height: 92vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      padding: 20px;
+      box-shadow: var(--rim), 0 28px 60px rgba(0, 0, 0, 0.7);
+    }
+    @media (max-width: 640px) {
+      .composer-backdrop { padding: 0; align-items: flex-end; }
+      .composer-modal {
+        max-height: 92vh;
+        border-radius: 18px 18px 0 0;
+        padding: 16px;
+      }
+    }
+
+    .composer-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 12px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .composer-head h2 { font-size: 1.05rem; font-weight: 700; }
+
+    .module-card {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+    }
+    .module-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .module-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      cursor: pointer;
+    }
+    .module-toggle input,
+    .checkbox-row input {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .checkbox-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .module-body.disabled-body { opacity: 0.38; pointer-events: none; }
+
+    .preset-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .preset-chip {
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--muted);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .preset-chip:hover { border-color: var(--accent); color: var(--text); }
+
+    .fmt-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 10px;
+      padding: 7px;
+      border-radius: 9px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+    .fmt-btn {
+      min-width: 30px;
+      height: 30px;
+      padding: 0 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .fmt-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .fmt-select { width: auto !important; padding: 4px 8px !important; font-size: 0.78rem !important; height: 30px; }
+
+    .composer-footer {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="topbar-left">
+        <a href="../index.html" class="back-link">← All Tools</a>
+        <div class="page-title">
+          <h1>Smart PDF Memo Writer</h1>
+          <p>Write &amp; stack multiple official memos (BEO, CRCC, HM, Teacher) on any PDF or Blank A4 sheet.</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="status-pill" id="networkPill">
+          <span class="status-dot"></span>
+          <span id="networkText">Online • 100% Local</span>
+        </div>
+        <button class="btn" id="themeToggle" aria-label="Toggle color theme">☀ Light</button>
+      </div>
+    </header>
+
+    <!-- Start / Drop Zone -->
+    <div class="drop-zone" id="pdfDropZone">
+      <div class="drop-zone-icon">📝</div>
+      <h2 id="pdfDropTitle">Drop your PDF here or click to open</h2>
+      <p id="pdfDropSubtitle">Place 1 to 5+ memos per page • Live Blank A4 pages • Odia, Hindi &amp; English supported</p>
+      <div class="start-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="browsePdfBtn">📁 Open PDF</button>
+        <button type="button" class="btn btn-sm" id="startBlankBtn">📄 Start with Blank A4 Page</button>
+      </div>
+      <input type="file" id="pdfFileInput" accept="application/pdf" class="hidden" />
+    </div>
+
+    <!-- Main Viewer-First Workspace (PC, Tablet & Mobile Friendly) -->
+    <section class="panel hidden" id="workspacePanel">
+      <div class="viewer-bar">
+        <div class="toolbar-group">
+          <button type="button" class="btn btn-sm" id="prevPageBtn">← Prev</button>
+          <span class="page-badge" id="pageIndicator">Page 1 / 1</span>
+          <button type="button" class="btn btn-sm" id="nextPageBtn">Next →</button>
+          <button type="button" class="btn btn-danger btn-sm hidden" id="removeBlankBtn" title="Delete this added blank page">🗑 Remove Blank</button>
+        </div>
+
+        <div class="toolbar-group">
+          <button type="button" class="btn btn-primary btn-sm" id="addMemoBtn">+ Add Memo</button>
+          <button type="button" class="btn btn-sm" id="addFourSetBtn" title="Auto-place 4 consecutive memos (BEO, CRCC, HM, Teacher) on this page">⚡ 4-Memo Set</button>
+          <button type="button" class="btn btn-sm" id="addBlankPageBtn">+ Blank A4 Page</button>
+        </div>
+      </div>
+
+      <!-- Active Memo Precision Inspector (Width, Length, Edit, Duplicate) -->
+      <div class="inspector-bar hidden" id="inspectorBar">
+        <div class="slider-group">
+          <label class="range-inline" title="Adjust memo width (auto-wraps text)">
+            Width
+            <input type="range" id="widthSlider" min="25" max="96" value="88" />
+            <strong id="widthVal">88%</strong>
+          </label>
+          <label class="range-inline" title="Adjust memo height / length">
+            Length
+            <input type="range" id="heightSlider" min="8" max="90" value="22" />
+            <strong id="heightVal">22%</strong>
+          </label>
+        </div>
+        <div class="toolbar-group">
+          <button type="button" class="btn btn-sm" id="editActiveBtn">✎ Edit Text</button>
+          <button type="button" class="btn btn-sm" id="dupActiveBtn" title="Duplicate right below with next Memo No.">⧉ Duplicate +1</button>
+          <button type="button" class="btn btn-danger btn-sm" id="delActiveBtn">✕</button>
+        </div>
+      </div>
+
+      <!-- Live PDF / Blank A4 Page Stage -->
+      <div class="pdf-stage-wrap">
+        <div class="pdf-canvas-box" id="pdfCanvasBox">
+          <canvas id="pdfCanvas"></canvas>
+        </div>
+      </div>
+
+      <!-- Bottom Export Bar -->
+      <div class="toolbar" style="margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border);">
+        <span id="summaryBadge" style="font-size: 0.84rem; color: var(--muted); font-weight: 600;">0 memos placed</span>
+        <div class="toolbar-group">
+          <button type="button" class="btn" id="sendCompressBtn" disabled>🗜️ Save &amp; Compress</button>
+          <button type="button" class="btn btn-primary" id="exportPdfBtn" disabled>⬇ Download PDF</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Adaptive Memo Composer Modal -->
+  <div class="composer-backdrop hidden" id="composerBackdrop" role="dialog" aria-modal="true" aria-labelledby="composerTitle">
+    <div class="composer-modal">
+      <div class="composer-head">
+        <h2 id="composerTitle">Add New Memo</h2>
+        <button type="button" class="btn btn-sm" id="closeComposerBtn">✕ Close</button>
+      </div>
+
+      <!-- Module 1: Memo No & Date -->
+      <div class="module-card">
+        <div class="module-head">
+          <label class="module-toggle">
+            <input type="checkbox" id="enableHeader" checked />
+            1. Memo No. &amp; Date
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="showDivider" checked />
+            Top line
+          </label>
+        </div>
+        <div class="module-body controls-grid" id="headerBody">
+          <div class="control-group">
+            <label for="memoNoInput">Memo Number</label>
+            <input type="text" id="memoNoInput" value="Memo No. 101" placeholder="e.g., Memo No. 8430" />
+          </div>
+          <div class="control-group">
+            <label for="memoDateInput">Date</label>
+            <input type="text" id="memoDateInput" placeholder="Date: DD/MM/YYYY" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Module 2: Endorsement Text & Formatting -->
+      <div class="module-card">
+        <div class="module-head">
+          <label class="module-toggle">
+            <input type="checkbox" id="enableBody" checked />
+            2. Memo / Endorsement Text
+          </label>
+        </div>
+        <div class="module-body" id="bodyModule">
+          <div class="preset-row" id="memoPresets">
+            <button type="button" class="preset-chip" data-text="Copy forwarded to the BEO for information and necessary action.">BEO</button>
+            <button type="button" class="preset-chip" data-text="Copy forwarded to the CRCC for information and necessary action.">CRCC</button>
+            <button type="button" class="preset-chip" data-text="Copy forwarded to the Headmaster for information and necessary action.">Headmaster</button>
+            <button type="button" class="preset-chip" data-text="Copy forwarded to the concerned teacher for information and necessary action.">Concerned Teacher</button>
+            <button type="button" class="preset-chip" data-text="Approved. Put up in file for further necessary action.">Approved</button>
+          </div>
+
+          <div class="fmt-toolbar">
+            <select id="fontFamily" class="fmt-select" title="Font">
+              <option value="Georgia, 'Times New Roman', serif" selected>Serif</option>
+              <option value="'Segoe UI', Arial, sans-serif">Sans-Serif</option>
+              <option value="'Courier New', monospace">Monospace</option>
+            </select>
+
+            <select id="fontSize" class="fmt-select" title="Text size">
+              <option value="22">Small</option>
+              <option value="26" selected>Normal</option>
+              <option value="32">Medium</option>
+              <option value="38">Large</option>
+            </select>
+
+            <button type="button" class="fmt-btn" id="boldBtn" title="Bold">B</button>
+            <button type="button" class="fmt-btn" id="italicBtn" title="Italic" style="font-style: italic;">I</button>
+            <button type="button" class="fmt-btn" id="underlineBtn" title="Underline" style="text-decoration: underline;">U</button>
+
+            <select id="textAlign" class="fmt-select" title="Align">
+              <option value="left" selected>Left</option>
+              <option value="center">Center</option>
+              <option value="justify">Justify</option>
+            </select>
+
+            <select id="textColor" class="fmt-select" title="Ink color">
+              <option value="#0f172a" selected>Black</option>
+              <option value="#0b3d91">Blue</option>
+              <option value="#b91c1c">Red</option>
+            </select>
+          </div>
+
+          <textarea id="memoText" rows="3" placeholder="Write memo text in English, Odia, or Hindi...">Copy forwarded to the BEO for information and necessary action.</textarea>
+        </div>
+      </div>
+
+      <!-- Module 3: Authority Signature -->
+      <div class="module-card">
+        <div class="module-head">
+          <label class="module-toggle">
+            <input type="checkbox" id="enableSig" checked />
+            3. Authority Signature
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="whiteBgCheck" checked />
+            White background
+          </label>
+        </div>
+        <div class="module-body" id="sigBody">
+          <div class="toolbar" style="margin-bottom: 10px;">
+            <div class="toolbar-group">
+              <button type="button" class="btn btn-sm" id="uploadSigBtn">📁 Upload Sign PNG</button>
+              <button type="button" class="btn btn-sm hidden" id="useSavedSigBtn">✍️ Load Saved Sign</button>
+              <button type="button" class="btn btn-danger btn-sm hidden" id="clearSigImgBtn">Remove</button>
+              <input type="file" id="sigFileInput" accept="image/*" class="hidden" />
+            </div>
+            <span id="sigImgStatus" style="font-size: 0.74rem; color: var(--muted);">Optional (leave blank for manual pen sign)</span>
+          </div>
+
+          <div class="controls-grid">
+            <div class="control-group">
+              <label for="authLine1">Authority Designation</label>
+              <input type="text" id="authLine1" value="Block Education Officer" placeholder="e.g., BEO / Headmaster" />
+            </div>
+            <div class="control-group">
+              <label for="authLine2">Office / Place (Optional)</label>
+              <input type="text" id="authLine2" value="" placeholder="Optional second line" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="composer-footer">
+        <span style="font-size: 0.76rem; color: var(--muted);">Next memo auto-increments Memo No. &amp; stacks cleanly below.</span>
+        <div class="toolbar-group">
+          <button type="button" class="btn btn-sm" id="cancelComposerBtn">Cancel</button>
+          <button type="button" class="btn btn-primary" id="saveMemoBtn">Place Memo on Page</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const LO = window.LocalOffice;
+      const SAVED_SIG_KEY = "localoffice_saved_sig_png";
+      const A4_W_PT = 595.28;
+      const A4_H_PT = 841.89;
+
+      LO.initTheme("themeToggle");
+      LO.initNetworkStatus("networkPill", "networkText");
+      LO.configurePdfWorker();
+
+      let virtualPages = []; // { id, type: "pdf"|"blank", pdfIndex, aspect }
+      let currentPageIdx = 0;
+      let nextPageUid = 1;
+
+      let pdfMasterBytes = null;
+      let pdfJsDoc = null;
+      let baseName = "Office_Memos";
+
+      let memos = []; // { id, pageId, nx, ny, nw, nh, data, imgUrl }
+      let activeMemoId = null;
+      let editingMemoId = null;
+      let nextMemoId = 1;
+      let busy = false;
+
+      const fmt = { bold: false, italic: false, underline: false };
+      let composerSigUrl = null;
+      const imgCache = new Map();
+
+      const els = {
+        pdfDropZone: document.getElementById("pdfDropZone"),
+        pdfDropTitle: document.getElementById("pdfDropTitle"),
+        pdfDropSubtitle: document.getElementById("pdfDropSubtitle"),
+        browsePdfBtn: document.getElementById("browsePdfBtn"),
+        startBlankBtn: document.getElementById("startBlankBtn"),
+        pdfFileInput: document.getElementById("pdfFileInput"),
+
+        workspacePanel: document.getElementById("workspacePanel"),
+        prevPageBtn: document.getElementById("prevPageBtn"),
+        nextPageBtn: document.getElementById("nextPageBtn"),
+        pageIndicator: document.getElementById("pageIndicator"),
+        removeBlankBtn: document.getElementById("removeBlankBtn"),
+        addMemoBtn: document.getElementById("addMemoBtn"),
+        addFourSetBtn: document.getElementById("addFourSetBtn"),
+        addBlankPageBtn: document.getElementById("addBlankPageBtn"),
+
+        inspectorBar: document.getElementById("inspectorBar"),
+        widthSlider: document.getElementById("widthSlider"),
+        widthVal: document.getElementById("widthVal"),
+        heightSlider: document.getElementById("heightSlider"),
+        heightVal: document.getElementById("heightVal"),
+        editActiveBtn: document.getElementById("editActiveBtn"),
+        dupActiveBtn: document.getElementById("dupActiveBtn"),
+        delActiveBtn: document.getElementById("delActiveBtn"),
+
+        pdfCanvasBox: document.getElementById("pdfCanvasBox"),
+        pdfCanvas: document.getElementById("pdfCanvas"),
+        summaryBadge: document.getElementById("summaryBadge"),
+        sendCompressBtn: document.getElementById("sendCompressBtn"),
+        exportPdfBtn: document.getElementById("exportPdfBtn"),
+
+        composerBackdrop: document.getElementById("composerBackdrop"),
+        composerTitle: document.getElementById("composerTitle"),
+        closeComposerBtn: document.getElementById("closeComposerBtn"),
+        cancelComposerBtn: document.getElementById("cancelComposerBtn"),
+        saveMemoBtn: document.getElementById("saveMemoBtn"),
+
+        enableHeader: document.getElementById("enableHeader"),
+        showDivider: document.getElementById("showDivider"),
+        headerBody: document.getElementById("headerBody"),
+        memoNoInput: document.getElementById("memoNoInput"),
+        memoDateInput: document.getElementById("memoDateInput"),
+
+        enableBody: document.getElementById("enableBody"),
+        bodyModule: document.getElementById("bodyModule"),
+        memoPresets: document.getElementById("memoPresets"),
+        fontFamily: document.getElementById("fontFamily"),
+        fontSize: document.getElementById("fontSize"),
+        boldBtn: document.getElementById("boldBtn"),
+        italicBtn: document.getElementById("italicBtn"),
+        underlineBtn: document.getElementById("underlineBtn"),
+        textAlign: document.getElementById("textAlign"),
+        textColor: document.getElementById("textColor"),
+        memoText: document.getElementById("memoText"),
+
+        enableSig: document.getElementById("enableSig"),
+        whiteBgCheck: document.getElementById("whiteBgCheck"),
+        sigBody: document.getElementById("sigBody"),
+        uploadSigBtn: document.getElementById("uploadSigBtn"),
+        useSavedSigBtn: document.getElementById("useSavedSigBtn"),
+        clearSigImgBtn: document.getElementById("clearSigImgBtn"),
+        sigFileInput: document.getElementById("sigFileInput"),
+        sigImgStatus: document.getElementById("sigImgStatus"),
+        authLine1: document.getElementById("authLine1"),
+        authLine2: document.getElementById("authLine2")
+      };
+
+      (function initDate() {
+        const now = new Date();
+        const dd = String(now.getDate()).padStart(2, "0");
+        const mm = String(now.getMonth() + 1).padStart(2, "0");
+        els.memoDateInput.value = `Date: ${dd}/${mm}/${now.getFullYear()}`;
+      })();
+
+      let savedSigUrl = null;
+      try {
+        const raw = localStorage.getItem(SAVED_SIG_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.url) {
+            savedSigUrl = parsed.url;
+            els.useSavedSigBtn.classList.remove("hidden");
+          }
+        }
+      } catch (_) {}
+
+      function loadImageCached(url) {
+        if (!url) return Promise.resolve(null);
+        if (imgCache.has(url)) return Promise.resolve(imgCache.get(url));
+        return new Promise((resolve) => {
+          const img = new Image();
+          img.onload = () => { imgCache.set(url, img); resolve(img); };
+          img.onerror = () => resolve(null);
+          img.src = url;
+        });
+      }
+
+      function incrementMemoNumber(str) {
+        return String(str || "").replace(/(\d+)(?!.*\d)/, (match) => {
+          const next = String(parseInt(match, 10) + 1);
+          return next.padStart(match.length, "0");
+        });
+      }
+
+      // ============================================================
+      // 1. Smart High-DPI Memo Renderer (Reflows Width & Fits Length Cleanly)
+      // ============================================================
+      function wrapParagraph(ctx, text, maxWidth) {
+        const words = text.split(/\s+/).filter(Boolean);
+        if (words.length === 0) return [""];
+        const lines = [];
+        let line = words[0];
+        for (let i = 1; i < words.length; i++) {
+          const test = `${line} ${words[i]}`;
+          if (ctx.measureText(test).width <= maxWidth) line = test;
+          else { lines.push(line); line = words[i]; }
+        }
+        lines.push(line);
+        return lines;
+      }
+
+      function drawTextLine(ctx, text, x, y, maxWidth, align, underline, isLastLine) {
+        const tw = ctx.measureText(text).width;
+        let dx = x;
+        if (align === "justify" && !isLastLine && text.includes(" ")) {
+          const words = text.split(" ");
+          const wordsW = words.reduce((a, w) => a + ctx.measureText(w).width, 0);
+          const gap = (maxWidth - wordsW) / Math.max(1, words.length - 1);
+          let cx = x;
+          words.forEach((w) => {
+            ctx.fillText(w, cx, y);
+            cx += ctx.measureText(w).width + gap;
+          });
+          if (underline) ctx.fillRect(x, y + 3, maxWidth, 1.8);
+          return;
+        }
+        if (align === "center") dx = x + (maxWidth - tw) / 2;
+        ctx.fillText(text, dx, y);
+        if (underline && tw > 0) ctx.fillRect(dx, y + 3, tw, 1.8);
+      }
+
+      async function renderMemoGraphic(data, boxW, boxH) {
+        const W = Math.max(360, Math.round(boxW));
+        const sigImg = data.useSig && data.sigDataUrl ? await loadImageCached(data.sigDataUrl) : null;
+
+        const c = document.createElement("canvas");
+        const mCtx = c.getContext("2d");
+
+        function measureLayout(scaleFactor) {
+          const padX = Math.round(36 * scaleFactor);
+          const padY = Math.round(24 * scaleFactor);
+          const innerW = Math.max(120, W - padX * 2);
+          const baseSize = Math.max(12, Math.round(data.fontSize * scaleFactor));
+          const headerSize = Math.round(baseSize * 1.04);
+          const lineH = Math.round(baseSize * 1.45);
+          const stylePrefix = `${data.italic ? "italic " : ""}${data.bold ? "700 " : "400 "}`;
+
+          let h = padY * 2;
+          if (data.useHeader) {
+            if (data.showDivider) h += Math.round(14 * scaleFactor);
+            h += headerSize + Math.round(18 * scaleFactor);
+          }
+
+          const bodyLines = [];
+          if (data.useBody) {
+            mCtx.font = `${stylePrefix}${baseSize}px ${data.fontFamily}`;
+            data.memoText.split("\n").forEach((para) => {
+              const wrapped = wrapParagraph(mCtx, para, innerW);
+              wrapped.forEach((ln, i) => bodyLines.push({ text: ln, isLast: i === wrapped.length - 1 }));
+            });
+            h += Math.max(1, bodyLines.length) * lineH + Math.round(14 * scaleFactor);
+          }
+
+          let sigW = 0, sigH = 0, manualGap = Math.round(58 * scaleFactor);
+          if (data.useSig) {
+            if (sigImg) {
+              const s = Math.min((220 * scaleFactor) / sigImg.width, (86 * scaleFactor) / sigImg.height);
+              sigW = Math.round(sigImg.width * s);
+              sigH = Math.round(sigImg.height * s);
+              h += sigH + Math.round(10 * scaleFactor);
+            } else {
+              h += manualGap;
+            }
+            if (data.authLine1.trim()) h += Math.round(baseSize * 1.22);
+            if (data.authLine2.trim()) h += Math.round(baseSize * 1.15);
+            h += Math.round(6 * scaleFactor);
+          }
+
+          return { h: Math.max(80, h), padX, padY, innerW, baseSize, headerSize, lineH, stylePrefix, bodyLines, sigW, sigH, manualGap };
+        }
+
+        let layout = measureLayout(1.0);
+        let finalH = boxH ? Math.max(80, Math.round(boxH)) : layout.h;
+
+        if (boxH && layout.h > finalH) {
+          const shrink = Math.max(0.48, (finalH / layout.h) * 0.96);
+          layout = measureLayout(shrink);
+        }
+
+        const extraVertical = Math.max(0, finalH - layout.h);
+
+        c.width = W;
+        c.height = finalH;
+        const ctx = c.getContext("2d");
+        ctx.clearRect(0, 0, W, finalH);
+
+        if (data.whiteBg) {
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(0, 0, W, finalH);
+        }
+
+        let y = layout.padY;
+        ctx.fillStyle = data.color;
+        ctx.textBaseline = "alphabetic";
+
+        if (data.useHeader) {
+          if (data.showDivider) {
+            ctx.strokeStyle = "rgba(15, 23, 42, 0.25)";
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.moveTo(layout.padX, y);
+            ctx.lineTo(W - layout.padX, y);
+            ctx.stroke();
+            y += Math.round(14 * (layout.baseSize / data.fontSize));
+          }
+          ctx.font = `700 ${layout.headerSize}px ${data.fontFamily}`;
+          y += layout.headerSize;
+          if (data.memoNo.trim()) {
+            ctx.textAlign = "left";
+            ctx.fillText(data.memoNo.trim(), layout.padX, y);
+          }
+          if (data.memoDate.trim()) {
+            ctx.textAlign = "right";
+            ctx.fillText(data.memoDate.trim(), W - layout.padX, y);
+          }
+          ctx.textAlign = "left";
+          y += Math.round(18 * (layout.baseSize / data.fontSize));
+        }
+
+        if (data.useBody && layout.bodyLines.length > 0) {
+          ctx.font = `${layout.stylePrefix}${layout.baseSize}px ${data.fontFamily}`;
+          ctx.fillStyle = data.color;
+          ctx.textAlign = "left";
+          layout.bodyLines.forEach((ln) => {
+            y += layout.lineH;
+            drawTextLine(ctx, ln.text, layout.padX, y - Math.round(layout.baseSize * 0.24), layout.innerW, data.align, data.underline, ln.isLast);
+          });
+          y += Math.round(12 * (layout.baseSize / data.fontSize));
+        }
+
+        if (data.useSig) {
+          const sigCenterX = W - layout.padX - Math.min(180, layout.innerW * 0.28);
+          y += extraVertical * 0.72;
+
+          if (sigImg) {
+            ctx.drawImage(sigImg, sigCenterX - layout.sigW / 2, y, layout.sigW, layout.sigH);
+            y += layout.sigH + Math.round(10 * (layout.baseSize / data.fontSize));
+          } else {
+            y += layout.manualGap;
+          }
+
+          ctx.textAlign = "center";
+          ctx.fillStyle = data.color;
+          if (data.authLine1.trim()) {
+            ctx.font = `700 ${layout.baseSize}px ${data.fontFamily}`;
+            y += Math.round(layout.baseSize * 1.05);
+            ctx.fillText(data.authLine1.trim(), sigCenterX, y);
+          }
+          if (data.authLine2.trim()) {
+            ctx.font = `400 ${Math.round(layout.baseSize * 0.92)}px ${data.fontFamily}`;
+            y += Math.round(layout.baseSize * 1.12);
+            ctx.fillText(data.authLine2.trim(), sigCenterX, y);
+          }
+        }
+
+        const dataUrl = c.toDataURL("image/png");
+        const outW = c.width;
+        const outH = c.height;
+        c.width = 0;
+        c.height = 0;
+        return { dataUrl, outW, outH };
+      }
+
+      async function rerenderMemoItem(item, preserveHeight) {
+        const page = virtualPages.find((p) => p.id === item.pageId);
+        const pageAspect = page ? page.aspect : (A4_W_PT / A4_H_PT);
+        const refPageW = 1400;
+        const refPageH = refPageW / pageAspect;
+        const boxW = item.nw * refPageW;
+        const boxH = preserveHeight ? (item.nh * refPageH) : null;
+
+        const { dataUrl, outH } = await renderMemoGraphic(item.data, boxW, boxH);
+        item.imgUrl = dataUrl;
+        if (!preserveHeight) {
+          item.nh = Math.min(0.92, Math.max(0.08, outH / refPageH));
+          if (item.ny + item.nh > 0.98) {
+            item.ny = Math.max(0.02, 0.98 - item.nh);
+          }
+        }
+      }
+
+      // ============================================================
+      // 2. Document & Virtual Page Management
+      // ============================================================
+      els.browsePdfBtn.addEventListener("click", (e) => { e.stopPropagation(); els.pdfFileInput.click(); });
+      els.pdfDropZone.addEventListener("click", (e) => {
+        if (e.target.closest("button")) return;
+        els.pdfFileInput.click();
+      });
+      els.pdfDropZone.addEventListener("dragover", (e) => { e.preventDefault(); els.pdfDropZone.classList.add("dragover"); });
+      els.pdfDropZone.addEventListener("dragleave", () => els.pdfDropZone.classList.remove("dragover"));
+      els.pdfDropZone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        els.pdfDropZone.classList.remove("dragover");
+        if (e.dataTransfer.files[0]) loadPdfFile(e.dataTransfer.files[0]);
+      });
+      els.pdfFileInput.addEventListener("change", (e) => {
+        if (e.target.files[0]) loadPdfFile(e.target.files[0]);
+        els.pdfFileInput.value = "";
+      });
+
+      els.startBlankBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        if (pdfJsDoc) { try { await pdfJsDoc.destroy(); } catch (_) {} pdfJsDoc = null; }
+        pdfMasterBytes = null;
+        baseName = "Office_Memos_A4";
+        memos = [];
+        activeMemoId = null;
+        virtualPages = [{ id: nextPageUid++, type: "blank", aspect: A4_W_PT / A4_H_PT }];
+        currentPageIdx = 0;
+
+        els.pdfDropTitle.textContent = "Blank A4 Memo Sheet";
+        els.pdfDropSubtitle.textContent = "Click 'Open PDF' anytime to switch to an existing document";
+        els.workspacePanel.classList.remove("hidden");
+        await renderCurrentPage();
+        LO.showToast("Blank A4 ready. Click '+ Add Memo' or '⚡ 4-Memo Set'.");
+      });
+
+      async function loadPdfFile(file) {
+        if (!(file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf"))) {
+          LO.showToast("Please select a PDF file.");
+          return;
+        }
+        if (typeof window.pdfjsLib === "undefined" || typeof window.PDFLib === "undefined") {
+          LO.showToast("PDF libraries not cached yet. Connect once while online, then reload.");
+          return;
+        }
+        if (pdfJsDoc) { try { await pdfJsDoc.destroy(); } catch (_) {} pdfJsDoc = null; }
+
+        try {
+          const buf = await file.arrayBuffer();
+          pdfMasterBytes = new Uint8Array(buf);
+          baseName = file.name.replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]/g, "_");
+
+          const check = await window.PDFLib.PDFDocument.load(pdfMasterBytes, { ignoreEncryption: false });
+          if (check.isEncrypted) {
+            LO.showToast("This PDF is password-protected. Unlock it first.");
+            return;
+          }
+
+          pdfJsDoc = await window.pdfjsLib.getDocument({ data: pdfMasterBytes.slice() }).promise;
+          virtualPages = [];
+          for (let i = 0; i < pdfJsDoc.numPages; i++) {
+            const p = await pdfJsDoc.getPage(i + 1);
+            const vp = p.getViewport({ scale: 1.0 });
+            virtualPages.push({ id: nextPageUid++, type: "pdf", pdfIndex: i, aspect: vp.width / vp.height });
+          }
+
+          memos = [];
+          activeMemoId = null;
+          currentPageIdx = 0;
+
+          els.pdfDropTitle.textContent = file.name;
+          els.pdfDropSubtitle.textContent = `${pdfJsDoc.numPages} page(s) • ${LO.formatBytes(file.size)}`;
+          els.workspacePanel.classList.remove("hidden");
+          await renderCurrentPage();
+        } catch (err) {
+          console.error(err);
+          LO.showToast(`Could not open PDF: ${err.message}`);
+        }
+      }
+
+      els.addBlankPageBtn.addEventListener("click", async () => {
+        virtualPages.push({ id: nextPageUid++, type: "blank", aspect: A4_W_PT / A4_H_PT });
+        currentPageIdx = virtualPages.length - 1;
+        activeMemoId = null;
+        await renderCurrentPage();
+        LO.showToast(`Added Blank A4 Page (${currentPageIdx + 1}/${virtualPages.length}).`);
+      });
+
+      // 1-Click 4-Memo A4 Preset (BEO, CRCC, Headmaster, Concerned Teacher)
+      els.addFourSetBtn.addEventListener("click", async () => {
+        const cur = virtualPages[currentPageIdx];
+        if (!cur) return;
+
+        const base = readComposerData();
+        const recipients = [
+          "Copy forwarded to the BEO for information and necessary action.",
+          "Copy forwarded to the CRCC for information and necessary action.",
+          "Copy forwarded to the Headmaster for information and necessary action.",
+          "Copy forwarded to the concerned teacher for information and necessary action."
+        ];
+
+        let curMemoNo = base.memoNo || "Memo No. 101";
+        const slotH = 0.22;
+        const startYs = [0.03, 0.27, 0.51, 0.75];
+
+        for (let i = 0; i < 4; i++) {
+          const itemData = {
+            ...base,
+            useHeader: true,
+            useBody: true,
+            useSig: true,
+            memoNo: curMemoNo,
+            memoText: recipients[i]
+          };
+          const item = {
+            id: nextMemoId++,
+            pageId: cur.id,
+            nx: 0.06,
+            ny: startYs[i],
+            nw: 0.88,
+            nh: slotH,
+            data: itemData,
+            imgUrl: ""
+          };
+          await rerenderMemoItem(item, true);
+          memos.push(item);
+          curMemoNo = incrementMemoNumber(curMemoNo);
+        }
+
+        els.memoNoInput.value = curMemoNo;
+        activeMemoId = memos[memos.length - 1].id;
+        renderOverlays();
+        LO.showToast("Placed 4 consecutive memos (BEO, CRCC, HM, Teacher). Tap any memo to edit or resize.");
+      });
+
+      els.removeBlankBtn.addEventListener("click", async () => {
+        const cur = virtualPages[currentPageIdx];
+        if (!cur || cur.type !== "blank") return;
+        if (virtualPages.length <= 1) {
+          LO.showToast("Cannot remove the only remaining page.");
+          return;
+        }
+        memos = memos.filter((m) => m.pageId !== cur.id);
+        virtualPages.splice(currentPageIdx, 1);
+        currentPageIdx = Math.max(0, Math.min(currentPageIdx, virtualPages.length - 1));
+        activeMemoId = null;
+        await renderCurrentPage();
+        LO.showToast("Removed blank page.");
+      });
+
+      els.prevPageBtn.addEventListener("click", () => {
+        if (currentPageIdx > 0) { currentPageIdx--; activeMemoId = null; renderCurrentPage(); }
+      });
+      els.nextPageBtn.addEventListener("click", () => {
+        if (currentPageIdx < virtualPages.length - 1) { currentPageIdx++; activeMemoId = null; renderCurrentPage(); }
+      });
+
+      async function renderCurrentPage() {
+        const cur = virtualPages[currentPageIdx];
+        if (!cur) return;
+
+        const maxDisplayW = Math.min(760, Math.max(280, els.pdfCanvasBox.parentElement.clientWidth - 36));
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+
+        if (cur.type === "pdf" && pdfJsDoc) {
+          const page = await pdfJsDoc.getPage(cur.pdfIndex + 1);
+          const vp1 = page.getViewport({ scale: 1.0 });
+          const renderScale = (maxDisplayW / vp1.width) * dpr;
+          const vp = page.getViewport({ scale: renderScale });
+
+          els.pdfCanvas.width = Math.ceil(vp.width);
+          els.pdfCanvas.height = Math.ceil(vp.height);
+          els.pdfCanvas.style.width = `${Math.round(maxDisplayW)}px`;
+          els.pdfCanvas.style.height = `${Math.round((vp1.height / vp1.width) * maxDisplayW)}px`;
+
+          const ctx = els.pdfCanvas.getContext("2d", { alpha: false });
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(0, 0, els.pdfCanvas.width, els.pdfCanvas.height);
+          await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        } else {
+          const dispH = Math.round(maxDisplayW / cur.aspect);
+          els.pdfCanvas.width = Math.round(maxDisplayW * dpr);
+          els.pdfCanvas.height = Math.round(dispH * dpr);
+          els.pdfCanvas.style.width = `${Math.round(maxDisplayW)}px`;
+          els.pdfCanvas.style.height = `${dispH}px`;
+
+          const ctx = els.pdfCanvas.getContext("2d", { alpha: false });
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(0, 0, els.pdfCanvas.width, els.pdfCanvas.height);
+        }
+
+        const labelSuffix = cur.type === "blank" ? " (Blank A4)" : "";
+        els.pageIndicator.textContent = `Page ${currentPageIdx + 1} / ${virtualPages.length}${labelSuffix}`;
+        els.prevPageBtn.disabled = currentPageIdx <= 0;
+        els.nextPageBtn.disabled = currentPageIdx >= virtualPages.length - 1;
+        els.removeBlankBtn.classList.toggle("hidden", cur.type !== "blank" || virtualPages.length <= 1);
+
+        renderOverlays();
+      }
+
+      // ============================================================
+      // 3. Interactive Overlays (Drag + Width Handle + Length Handle + Corner)
+      // ============================================================
+      function syncInspector() {
+        const cur = virtualPages[currentPageIdx];
+        const active = cur ? memos.find((m) => m.id === activeMemoId && m.pageId === cur.id) : null;
+        els.inspectorBar.classList.toggle("hidden", !active);
+        if (active) {
+          const wp = Math.round(active.nw * 100);
+          const hp = Math.round(active.nh * 100);
+          els.widthSlider.value = String(wp);
+          els.widthVal.textContent = `${wp}%`;
+          els.heightSlider.value = String(hp);
+          els.heightVal.textContent = `${hp}%`;
+        }
+      }
+
+      function renderOverlays() {
+        els.pdfCanvasBox.querySelectorAll(".memo-overlay").forEach((el) => el.remove());
+        const cur = virtualPages[currentPageIdx];
+        if (!cur) return;
+
+        const pageMemos = memos.filter((m) => m.pageId === cur.id);
+
+        pageMemos.forEach((item) => {
+          const el = document.createElement("div");
+          el.className = `memo-overlay ${item.id === activeMemoId ? "active" : ""}`;
+          el.style.left = `${item.nx * 100}%`;
+          el.style.top = `${item.ny * 100}%`;
+          el.style.width = `${item.nw * 100}%`;
+          el.style.height = `${item.nh * 100}%`;
+
+          el.innerHTML = `
+            <img src="${item.imgUrl}" alt="Memo" />
+            <div class="ov-actions">
+              <button type="button" class="ov-btn ov-edit" title="Edit memo text">✎</button>
+              <button type="button" class="ov-btn ov-del" title="Delete memo">✕</button>
+            </div>
+            <div class="resize-e" title="Drag to adjust width"></div>
+            <div class="resize-s" title="Drag to adjust length / height"></div>
+            <div class="resize-se" title="Drag to adjust both width &amp; length"></div>
+          `;
+
+          el.querySelector(".ov-actions").addEventListener("pointerdown", (e) => e.stopPropagation());
+          el.querySelector(".ov-edit").addEventListener("click", (e) => {
+            e.stopPropagation();
+            openComposerForEdit(item);
+          });
+          el.querySelector(".ov-del").addEventListener("click", (e) => {
+            e.stopPropagation();
+            memos = memos.filter((m) => m.id !== item.id);
+            if (activeMemoId === item.id) activeMemoId = null;
+            renderOverlays();
+          });
+
+          el.addEventListener("pointerdown", (e) => {
+            if (e.target.classList.contains("resize-e") || e.target.classList.contains("resize-s") || e.target.classList.contains("resize-se")) return;
+            e.preventDefault();
+            activeMemoId = item.id;
+            els.pdfCanvasBox.querySelectorAll(".memo-overlay").forEach((o) => o.classList.remove("active"));
+            el.classList.add("active");
+            syncInspector();
+
+            const rect = els.pdfCanvasBox.getBoundingClientRect();
+            const sx = e.clientX, sy = e.clientY;
+            const origNx = item.nx, origNy = item.ny;
+            el.setPointerCapture(e.pointerId);
+
+            function onMove(ev) {
+              item.nx = Math.min(1 - item.nw, Math.max(0, origNx + (ev.clientX - sx) / rect.width));
+              item.ny = Math.min(1 - item.nh, Math.max(0, origNy + (ev.clientY - sy) / rect.height));
+              el.style.left = `${item.nx * 100}%`;
+              el.style.top = `${item.ny * 100}%`;
+            }
+            function onUp() {
+              el.removeEventListener("pointermove", onMove);
+              el.removeEventListener("pointerup", onUp);
+              el.removeEventListener("pointercancel", onUp);
+            }
+            el.addEventListener("pointermove", onMove);
+            el.addEventListener("pointerup", onUp);
+            el.addEventListener("pointercancel", onUp);
+          });
+
+          function wireResize(handleEl, mode) {
+            handleEl.addEventListener("pointerdown", (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              activeMemoId = item.id;
+              syncInspector();
+              const rect = els.pdfCanvasBox.getBoundingClientRect();
+              const sx = e.clientX, sy = e.clientY;
+              const origW = item.nw, origH = item.nh;
+              handleEl.setPointerCapture(e.pointerId);
+
+              function onMove(ev) {
+                if (mode === "e" || mode === "se") {
+                  item.nw = Math.min(1 - item.nx, Math.max(0.25, origW + (ev.clientX - sx) / rect.width));
+                  el.style.width = `${item.nw * 100}%`;
+                }
+                if (mode === "s" || mode === "se") {
+                  item.nh = Math.min(1 - item.ny, Math.max(0.08, origH + (ev.clientY - sy) / rect.height));
+                  el.style.height = `${item.nh * 100}%`;
+                }
+                syncInspector();
+              }
+              async function onUp() {
+                handleEl.removeEventListener("pointermove", onMove);
+                handleEl.removeEventListener("pointerup", onUp);
+                handleEl.removeEventListener("pointercancel", onUp);
+                await rerenderMemoItem(item, true);
+                renderOverlays();
+              }
+              handleEl.addEventListener("pointermove", onMove);
+              handleEl.addEventListener("pointerup", onUp);
+              handleEl.addEventListener("pointercancel", onUp);
+            });
+          }
+
+          wireResize(el.querySelector(".resize-e"), "e");
+          wireResize(el.querySelector(".resize-s"), "s");
+          wireResize(el.querySelector(".resize-se"), "se");
+
+          els.pdfCanvasBox.appendChild(el);
+        });
+
+        syncInspector();
+        const hasBlank = virtualPages.some((p) => p.type === "blank");
+        const canExport = !busy && (memos.length > 0 || (hasBlank && pdfMasterBytes));
+        els.exportPdfBtn.disabled = !canExport;
+        els.sendCompressBtn.disabled = !canExport;
+        els.summaryBadge.textContent = `${memos.length} memo${memos.length === 1 ? "" : "s"} across ${virtualPages.length} page${virtualPages.length === 1 ? "" : "s"} (${pageMemos.length} on this page)`;
+      }
+
+      els.pdfCanvas.addEventListener("pointerdown", () => {
+        if (activeMemoId !== null) {
+          activeMemoId = null;
+          renderOverlays();
+        }
+      });
+
+      let sliderReflowTimer = null;
+      function applyInspectorSliders() {
+        const active = memos.find((m) => m.id === activeMemoId);
+        if (!active) return;
+        const reqW = parseInt(els.widthSlider.value, 10) / 100;
+        const reqH = parseInt(els.heightSlider.value, 10) / 100;
+        active.nw = Math.min(1 - active.nx, Math.max(0.25, reqW));
+        active.nh = Math.min(1 - active.ny, Math.max(0.08, reqH));
+        els.widthVal.textContent = `${Math.round(active.nw * 100)}%`;
+        els.heightVal.textContent = `${Math.round(active.nh * 100)}%`;
+
+        const activeEl = els.pdfCanvasBox.querySelector(".memo-overlay.active");
+        if (activeEl) {
+          activeEl.style.width = `${active.nw * 100}%`;
+          activeEl.style.height = `${active.nh * 100}%`;
+        }
+        clearTimeout(sliderReflowTimer);
+        sliderReflowTimer = setTimeout(async () => {
+          await rerenderMemoItem(active, true);
+          renderOverlays();
+        }, 120);
+      }
+      els.widthSlider.addEventListener("input", applyInspectorSliders);
+      els.heightSlider.addEventListener("input", applyInspectorSliders);
+
+      els.editActiveBtn.addEventListener("click", () => {
+        const active = memos.find((m) => m.id === activeMemoId);
+        if (active) openComposerForEdit(active);
+      });
+      els.delActiveBtn.addEventListener("click", () => {
+        memos = memos.filter((m) => m.id !== activeMemoId);
+        activeMemoId = null;
+        renderOverlays();
+      });
+
+      els.dupActiveBtn.addEventListener("click", async () => {
+        const active = memos.find((m) => m.id === activeMemoId);
+        if (!active) return;
+        const cloneData = { ...active.data, memoNo: incrementMemoNumber(active.data.memoNo) };
+        const nextNy = active.ny + active.nh + 0.015;
+        if (nextNy + active.nh > 0.98) {
+          LO.showToast("Page is full! Tap '+ Blank A4 Page' to continue on the next page.");
+          return;
+        }
+        const clone = {
+          id: nextMemoId++,
+          pageId: active.pageId,
+          nx: active.nx,
+          ny: nextNy,
+          nw: active.nw,
+          nh: active.nh,
+          data: cloneData,
+          imgUrl: ""
+        };
+        await rerenderMemoItem(clone, true);
+        memos.push(clone);
+        activeMemoId = clone.id;
+        els.memoNoInput.value = incrementMemoNumber(cloneData.memoNo);
+        renderOverlays();
+        LO.showToast(`Added ${cloneData.memoNo} below. Tap 'Edit Text' to change recipient.`);
+      });
+
+      // ============================================================
+      // 4. Adaptive Memo Composer Modal
+      // ============================================================
+      function syncComposerModuleStates() {
+        els.headerBody.classList.toggle("disabled-body", !els.enableHeader.checked);
+        els.bodyModule.classList.toggle("disabled-body", !els.enableBody.checked);
+        els.sigBody.classList.toggle("disabled-body", !els.enableSig.checked);
+      }
+      [els.enableHeader, els.enableBody, els.enableSig].forEach((cb) =>
+        cb.addEventListener("change", syncComposerModuleStates)
+      );
+
+      els.boldBtn.addEventListener("click", () => { fmt.bold = !fmt.bold; els.boldBtn.classList.toggle("active", fmt.bold); });
+      els.italicBtn.addEventListener("click", () => { fmt.italic = !fmt.italic; els.italicBtn.classList.toggle("active", fmt.italic); });
+      els.underlineBtn.addEventListener("click", () => { fmt.underline = !fmt.underline; els.underlineBtn.classList.toggle("active", fmt.underline); });
+
+      els.memoPresets.addEventListener("click", (e) => {
+        const chip = e.target.closest(".preset-chip");
+        if (!chip) return;
+        els.memoText.value = chip.dataset.text;
+        els.enableBody.checked = true;
+        syncComposerModuleStates();
+      });
+
+      els.useSavedSigBtn.addEventListener("click", () => {
+        if (!savedSigUrl) return;
+        composerSigUrl = savedSigUrl;
+        els.clearSigImgBtn.classList.remove("hidden");
+        els.sigImgStatus.textContent = "Loaded saved transparent signature.";
+      });
+      els.uploadSigBtn.addEventListener("click", () => els.sigFileInput.click());
+      els.sigFileInput.addEventListener("change", (e) => {
+        const file = e.target.files[0];
+        if (!file || !file.type.startsWith("image/")) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          composerSigUrl = reader.result;
+          els.clearSigImgBtn.classList.remove("hidden");
+          els.sigImgStatus.textContent = `Loaded: ${file.name}`;
+        };
+        reader.readAsDataURL(file);
+        els.sigFileInput.value = "";
+      });
+      els.clearSigImgBtn.addEventListener("click", () => {
+        composerSigUrl = null;
+        els.clearSigImgBtn.classList.add("hidden");
+        els.sigImgStatus.textContent = "Signature image removed (manual pen space kept).";
+      });
+
+      function openComposerForNew() {
+        editingMemoId = null;
+        els.composerTitle.textContent = "Add New Memo";
+        els.saveMemoBtn.textContent = "Place Memo on Page";
+        syncComposerModuleStates();
+        els.composerBackdrop.classList.remove("hidden");
+      }
+
+      function openComposerForEdit(item) {
+        editingMemoId = item.id;
+        const d = item.data;
+        els.enableHeader.checked = d.useHeader;
+        els.showDivider.checked = d.showDivider;
+        els.memoNoInput.value = d.memoNo;
+        els.memoDateInput.value = d.memoDate;
+
+        els.enableBody.checked = d.useBody;
+        els.fontFamily.value = d.fontFamily;
+        els.fontSize.value = String(d.fontSize);
+        fmt.bold = d.bold; els.boldBtn.classList.toggle("active", fmt.bold);
+        fmt.italic = d.italic; els.italicBtn.classList.toggle("active", fmt.italic);
+        fmt.underline = d.underline; els.underlineBtn.classList.toggle("active", fmt.underline);
+        els.textAlign.value = d.align;
+        els.textColor.value = d.color;
+        els.memoText.value = d.memoText;
+
+        els.enableSig.checked = d.useSig;
+        els.whiteBgCheck.checked = d.whiteBg;
+        els.authLine1.value = d.authLine1;
+        els.authLine2.value = d.authLine2;
+        composerSigUrl = d.sigDataUrl;
+        els.clearSigImgBtn.classList.toggle("hidden", !composerSigUrl);
+        els.sigImgStatus.textContent = composerSigUrl ? "Signature image attached." : "Optional (leave blank for manual pen sign)";
+
+        els.composerTitle.textContent = "Edit Memo";
+        els.saveMemoBtn.textContent = "Update Memo";
+        syncComposerModuleStates();
+        els.composerBackdrop.classList.remove("hidden");
+      }
+
+      function closeComposer() {
+        els.composerBackdrop.classList.add("hidden");
+      }
+
+      els.addMemoBtn.addEventListener("click", openComposerForNew);
+      els.closeComposerBtn.addEventListener("click", closeComposer);
+      els.cancelComposerBtn.addEventListener("click", closeComposer);
+      els.composerBackdrop.addEventListener("click", (e) => {
+        if (e.target === els.composerBackdrop) closeComposer();
+      });
+
+      function readComposerData() {
+        return {
+          useHeader: els.enableHeader.checked,
+          showDivider: els.showDivider.checked,
+          memoNo: els.memoNoInput.value,
+          memoDate: els.memoDateInput.value,
+          useBody: els.enableBody.checked,
+          fontFamily: els.fontFamily.value,
+          fontSize: parseInt(els.fontSize.value, 10) || 26,
+          bold: fmt.bold,
+          italic: fmt.italic,
+          underline: fmt.underline,
+          align: els.textAlign.value,
+          color: els.textColor.value,
+          memoText: els.memoText.value,
+          useSig: els.enableSig.checked,
+          sigDataUrl: composerSigUrl,
+          authLine1: els.authLine1.value,
+          authLine2: els.authLine2.value,
+          whiteBg: els.whiteBgCheck.checked
+        };
+      }
+
+      els.saveMemoBtn.addEventListener("click", async () => {
+        const data = readComposerData();
+        if (!data.useHeader && !data.useBody && !data.useSig) {
+          LO.showToast("Enable at least one section (Header, Text, or Signature).");
+          return;
+        }
+
+        if (editingMemoId !== null) {
+          const item = memos.find((m) => m.id === editingMemoId);
+          if (item) {
+            item.data = data;
+            await rerenderMemoItem(item, true);
+            activeMemoId = item.id;
+            renderOverlays();
+          }
+          closeComposer();
+          LO.showToast("Memo updated.");
+          return;
+        }
+
+        const cur = virtualPages[currentPageIdx];
+        const pageMemos = memos.filter((m) => m.pageId === cur.id);
+        let startY = cur.type === "blank" ? 0.04 : 0.68;
+        if (pageMemos.length > 0) {
+          const lowestBottom = Math.max(...pageMemos.map((m) => m.ny + m.nh));
+          startY = lowestBottom + 0.015;
+        }
+
+        const newItem = {
+          id: nextMemoId++,
+          pageId: cur.id,
+          nx: 0.06,
+          ny: Math.min(0.76, startY),
+          nw: 0.88,
+          nh: 0.22,
+          data,
+          imgUrl: ""
+        };
+        await rerenderMemoItem(newItem, false);
+
+        if (startY + newItem.nh > 0.98 && pageMemos.length > 0) {
+          newItem.ny = Math.max(0.04, 0.98 - newItem.nh);
+          LO.showToast("Page is getting full — adjust Length or add a '+ Blank A4 Page'.");
+        } else {
+          LO.showToast("Memo placed! Drag edges or use Width / Length sliders to resize.");
+        }
+
+        memos.push(newItem);
+        activeMemoId = newItem.id;
+
+        if (data.useHeader && data.memoNo) {
+          els.memoNoInput.value = incrementMemoNumber(data.memoNo);
+        }
+
+        closeComposer();
+        renderOverlays();
+      });
+
+      // ============================================================
+      // 5. Lossless Multi-Page PDF Export
+      // ============================================================
+      async function buildFinalPdf() {
+        const { PDFDocument, degrees } = window.PDFLib;
+        const outDoc = await PDFDocument.create();
+        const srcDoc = pdfMasterBytes ? await PDFDocument.load(pdfMasterBytes) : null;
+        const embedCache = new Map();
+
+        async function embedPngCached(dataUrl) {
+          if (embedCache.has(dataUrl)) return embedCache.get(dataUrl);
+          const bytes = new Uint8Array(await (await fetch(dataUrl)).arrayBuffer());
+          const emb = await outDoc.embedPng(bytes);
+          embedCache.set(dataUrl, emb);
+          return emb;
+        }
+
+        for (const vp of virtualPages) {
+          let page;
+          if (vp.type === "pdf" && srcDoc) {
+            const [copied] = await outDoc.copyPages(srcDoc, [vp.pdfIndex]);
+            outDoc.addPage(copied);
+            page = copied;
+          } else {
+            page = outDoc.addPage([A4_W_PT, A4_H_PT]);
+          }
+
+          const pageMemos = memos.filter((m) => m.pageId === vp.id);
+          if (pageMemos.length === 0) continue;
+
+          const { width: rawW, height: rawH } = page.getSize();
+          const rot = ((page.getRotation().angle || 0) % 360 + 360) % 360;
+
+          for (const item of pageMemos) {
+            const emb = await embedPngCached(item.imgUrl);
+            let drawOpts;
+            if (rot === 0) {
+              const w = item.nw * rawW;
+              const h = item.nh * rawH;
+              drawOpts = { x: item.nx * rawW, y: rawH - (item.ny * rawH) - h, width: w, height: h };
+            } else if (rot === 90) {
+              const w = item.nw * rawH;
+              const h = item.nh * rawW;
+              drawOpts = { x: item.ny * rawW + h, y: item.nx * rawH, width: w, height: h, rotate: degrees(90) };
+            } else if (rot === 180) {
+              const w = item.nw * rawW;
+              const h = item.nh * rawH;
+              drawOpts = { x: rawW - item.nx * rawW, y: item.ny * rawH + h, width: w, height: h, rotate: degrees(180) };
+            } else {
+              const w = item.nw * rawH;
+              const h = item.nh * rawW;
+              drawOpts = { x: rawW - item.ny * rawW - h, y: rawH - item.nx * rawH, width: w, height: h, rotate: degrees(270) };
+            }
+            page.drawImage(emb, drawOpts);
+          }
+        }
+
+        const outBytes = await outDoc.save({ useObjectStreams: true });
+        return {
+          blob: new Blob([outBytes], { type: "application/pdf" }),
+          filename: `${baseName}_memo.pdf`
+        };
+      }
+
+      async function runExport(sendToCompressor) {
+        if (busy || virtualPages.length === 0) return;
+        busy = true;
+        renderOverlays();
+        try {
+          const { blob, filename } = await buildFinalPdf();
+          if (sendToCompressor) {
+            await LO.handoffSend(blob, filename, "./pdf-compressor.html");
+            return;
+          }
+          LO.downloadBlob(blob, filename);
+          LO.showToast(`Downloaded "${filename}" (${LO.formatBytes(blob.size)}) — lossless.`);
+        } catch (err) {
+          console.error(err);
+          LO.showToast(`Export failed: ${err.message}`);
+        } finally {
+          busy = false;
+          renderOverlays();
+        }
+      }
+
+      els.exportPdfBtn.addEventListener("click", () => runExport(false));
+      els.sendCompressBtn.addEventListener("click", () => runExport(true));
+
+      LO.handoffReceive().then((file) => {
+        if (file && (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf"))) {
+          LO.showToast(`Loaded "${file.name}" from previous tool.`);
+          loadPdfFile(file);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

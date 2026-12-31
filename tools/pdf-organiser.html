@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>PDF Page Organiser — LocalOffice</title>
+
+  <link rel="stylesheet" href="../shared/styles.css" />
+  <script src="../shared/utils.js"></script>
+
+  <!-- UMD builds: cached offline by Service Worker & work directly via file:// -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+
+  <style>
+    .source-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .source-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .source-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .order-badge {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: rgba(15, 23, 42, 0.88);
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+    }
+    .src-badge {
+      position: absolute;
+      bottom: 6px;
+      right: 6px;
+      font-size: 0.64rem;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 4px;
+      color: #fff;
+      max-width: 110px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .card-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      padding: 7px 8px;
+      border-top: 1px solid var(--border);
+    }
+    .card-controls-left {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .remove-btn {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.35);
+      color: var(--danger);
+    }
+    .remove-btn:hover {
+      background: rgba(239, 68, 68, 0.25);
+      border-color: var(--danger);
+    }
+    .page-card.dragging {
+      opacity: 0.35;
+      transform: scale(0.97);
+    }
+    .page-card.drag-over {
+      border-color: var(--success);
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.35);
+    }
+    .select-check {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      display: grid;
+      place-items: center;
+      font-size: 0.75rem;
+      font-weight: 800;
+      border: 1.5px solid rgba(255, 255, 255, 0.7);
+      background: rgba(15, 23, 42, 0.65);
+      color: transparent;
+      transition: all 0.15s;
+    }
+    .page-card.selected .select-check {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .export-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <a href="../index.html" class="back-link">← All Tools</a>
+        <div class="page-title">
+          <h1>PDF Page Organiser</h1>
+          <p>Losslessly merge multiple PDFs, reorder, rotate, duplicate, delete, or extract pages—100% locally.</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="status-pill" id="networkPill">
+          <span class="status-dot"></span>
+          <span id="networkText">Online • 100% Local</span>
+        </div>
+        <button class="btn" id="themeToggle" aria-label="Toggle color theme">☀ Light</button>
+      </div>
+    </header>
+
+    <!-- Upload / Append Drop Zone -->
+    <div class="drop-zone" id="dropZone">
+      <div class="drop-zone-icon">📑</div>
+      <h2 id="dropTitle">Drop one or multiple PDFs here (or click to browse)</h2>
+      <p id="dropSubtitle">Lossless vector manipulation via pdf-lib • Text stays selectable • Zero server uploads</p>
+      <input type="file" id="fileInput" accept="application/pdf" multiple class="hidden" />
+    </div>
+
+    <!-- Workspace Toolbar -->
+    <section class="panel hidden" id="workspacePanel">
+      <div class="panel-title">Loaded PDFs &amp; Page Surgery Controls</div>
+
+      <div class="source-chips" id="sourceChips"></div>
+
+      <!-- Selection & Range Row -->
+      <div class="toolbar" style="margin-bottom: 12px;">
+        <div class="toolbar-group" style="flex: 1; min-width: 240px;">
+          <input
+            type="text"
+            id="rangeInput"
+            placeholder="Select range (e.g., 1-5, 8)"
+            style="max-width: 240px;"
+            aria-label="Page range selection"
+          />
+          <button class="btn btn-sm" id="applyRangeBtn" type="button">Select Range</button>
+          <span id="statsBadge" style="font-size: 0.84rem; color: var(--muted); font-weight: 600;"></span>
+        </div>
+
+        <div class="toolbar-group">
+          <button class="btn btn-sm" id="addMoreBtn" type="button">+ Add PDF(s)</button>
+          <button class="btn btn-sm" id="undoBtn" type="button" disabled>↶ Undo</button>
+          <button class="btn btn-danger btn-sm" id="clearAllBtn" type="button">Clear All</button>
+        </div>
+      </div>
+
+      <!-- Bulk Actions Row -->
+      <div class="toolbar-group">
+        <button class="btn btn-sm" id="selectAllBtn" type="button">Select All</button>
+        <button class="btn btn-sm" id="deselectAllBtn" type="button">Deselect All</button>
+        <button class="btn btn-sm" id="invertSelBtn" type="button">Invert</button>
+        <button class="btn btn-sm" id="rotateSelBtn" type="button">↻ Rotate Selected 90°</button>
+        <button class="btn btn-sm" id="reverseOrderBtn" type="button">⇄ Reverse Order</button>
+        <button class="btn btn-danger btn-sm" id="deleteSelBtn" type="button">🗑 Delete Selected</button>
+      </div>
+
+      <div id="rangeWarning" class="warning-text hidden"></div>
+
+      <!-- Export Row -->
+      <div class="export-row">
+        <div class="toolbar-group" style="flex: 1; min-width: 220px;">
+          <label for="fileNameInput" style="font-size: 0.78rem; font-weight: 700; color: var(--muted); text-transform: uppercase;">Filename:</label>
+          <input type="text" id="fileNameInput" value="Organised_Document" style="max-width: 260px;" />
+        </div>
+        <div class="toolbar-group">
+          <button class="btn" id="extractSelBtn" type="button" disabled>Extract Selected Only (.PDF)</button>
+          <button class="btn btn-primary" id="exportAllBtn" type="button" disabled>Save Organised PDF</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Progress Panel -->
+    <section class="panel hidden" id="progressPanel">
+      <div class="progress-header">
+        <strong id="progressLabel">Processing...</strong>
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <span id="progressPct" style="font-weight: 700;">0%</span>
+          <button class="btn btn-danger btn-sm hidden" id="cancelBtn" type="button">Cancel</button>
+        </div>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+      <div class="status-msg" id="statusMsg"></div>
+    </section>
+
+    <!-- Visual Page Grid -->
+    <section id="previewSection" class="hidden">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+        <h3 style="font-size: 0.96rem;">Pages (Click to select, drag or use ← / → to reorder, ↻ rotate, ⧉ duplicate, ✕ delete)</h3>
+      </div>
+      <div class="page-grid" id="pageGrid"></div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const LO = window.LocalOffice;
+      LO.initTheme("themeToggle");
+      LO.initNetworkStatus("networkPill", "networkText");
+      LO.configurePdfWorker();
+
+      const DOC_COLORS = [
+        "#2563eb", "#059669", "#d97706", "#7c3aed", "#db2777", "#0891b2", "#dc2626"
+      ];
+
+      // Master storage for raw PDF bytes (kept intact; never detached by pdf.js worker)
+      const sourceDocs = new Map(); // docId -> { id, name, size, bytes (Uint8Array), color, pageCount }
+      let nextDocId = 1;
+      let nextItemId = 1;
+
+      // Active page sequence in workspace
+      let pages = []; // { uid, docId, srcPageIndex (0-based), thumbUrl, baseIsPortrait, extraRot (0|90|180|270), selected }
+      let historyStack = []; // snapshots of pages array for Undo (up to 20 steps)
+      let dragSrcIdx = null;
+      let cancelRequested = false;
+
+      const els = {
+        dropZone: document.getElementById("dropZone"),
+        fileInput: document.getElementById("fileInput"),
+        workspacePanel: document.getElementById("workspacePanel"),
+        sourceChips: document.getElementById("sourceChips"),
+        rangeInput: document.getElementById("rangeInput"),
+        applyRangeBtn: document.getElementById("applyRangeBtn"),
+        rangeWarning: document.getElementById("rangeWarning"),
+        statsBadge: document.getElementById("statsBadge"),
+        addMoreBtn: document.getElementById("addMoreBtn"),
+        undoBtn: document.getElementById("undoBtn"),
+        clearAllBtn: document.getElementById("clearAllBtn"),
+        selectAllBtn: document.getElementById("selectAllBtn"),
+        deselectAllBtn: document.getElementById("deselectAllBtn"),
+        invertSelBtn: document.getElementById("invertSelBtn"),
+        rotateSelBtn: document.getElementById("rotateSelBtn"),
+        reverseOrderBtn: document.getElementById("reverseOrderBtn"),
+        deleteSelBtn: document.getElementById("deleteSelBtn"),
+        fileNameInput: document.getElementById("fileNameInput"),
+        extractSelBtn: document.getElementById("extractSelBtn"),
+        exportAllBtn: document.getElementById("exportAllBtn"),
+        progressPanel: document.getElementById("progressPanel"),
+        progressLabel: document.getElementById("progressLabel"),
+        progressPct: document.getElementById("progressPct"),
+        progressFill: document.getElementById("progressFill"),
+        statusMsg: document.getElementById("statusMsg"),
+        cancelBtn: document.getElementById("cancelBtn"),
+        previewSection: document.getElementById("previewSection"),
+        pageGrid: document.getElementById("pageGrid")
+      };
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function setProgress(visible, label, pct, msg = "", showCancel = false) {
+        els.progressPanel.classList.toggle("hidden", !visible);
+        els.progressLabel.textContent = label;
+        els.progressPct.textContent = `${Math.round(pct)}%`;
+        els.progressFill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+        els.statusMsg.textContent = msg;
+        els.cancelBtn.classList.toggle("hidden", !showCancel);
+      }
+
+      // --- 1. Undo History (Lightweight metadata clone, zero image duplication) ---
+      function pushHistory() {
+        const snapshot = pages.map((p) => ({ ...p }));
+        historyStack.push(snapshot);
+        if (historyStack.length > 20) historyStack.shift();
+        els.undoBtn.disabled = historyStack.length === 0;
+      }
+
+      els.undoBtn.addEventListener("click", () => {
+        if (historyStack.length === 0) return;
+        pages = historyStack.pop();
+        els.undoBtn.disabled = historyStack.length === 0;
+        renderWorkspace();
+      });
+
+      // --- 2. Render Source Chips & Page Grid ---
+      function renderSourceChips() {
+        els.sourceChips.innerHTML = "";
+        const activeDocIds = new Set(pages.map((p) => p.docId));
+
+        sourceDocs.forEach((doc) => {
+          const remaining = pages.filter((p) => p.docId === doc.id).length;
+          if (!activeDocIds.has(doc.id)) return;
+          const chip = document.createElement("span");
+          chip.className = "source-chip";
+          chip.innerHTML = `
+            <span class="source-dot" style="background:${doc.color};"></span>
+            <span>F${doc.id}: ${escapeHtml(doc.name)}</span>
+            <span style="color:var(--muted);">(${remaining}p)</span>
+          `;
+          els.sourceChips.appendChild(chip);
+        });
+      }
+
+      function updateToolbarState() {
+        const total = pages.length;
+        const selectedCount = pages.filter((p) => p.selected).length;
+
+        els.workspacePanel.classList.toggle("hidden", total === 0);
+        els.previewSection.classList.toggle("hidden", total === 0);
+
+        els.statsBadge.textContent = `${total} page${total === 1 ? "" : "s"} • ${selectedCount} selected`;
+        els.exportAllBtn.disabled = total === 0;
+        els.extractSelBtn.disabled = selectedCount === 0;
+        els.rotateSelBtn.disabled = selectedCount === 0;
+        els.deleteSelBtn.disabled = selectedCount === 0;
+        els.undoBtn.disabled = historyStack.length === 0;
+      }
+
+      function renderWorkspace() {
+        renderSourceChips();
+        els.pageGrid.innerHTML = "";
+
+        pages.forEach((item, idx) => {
+          const doc = sourceDocs.get(item.docId);
+          const card = document.createElement("div");
+          card.className = `page-card ${item.selected ? "selected" : ""}`;
+          card.draggable = true;
+          card.dataset.index = String(idx);
+
+          card.innerHTML = `
+            <div class="thumb-wrap" title="Click to select/deselect • Drag to reorder">
+              <img src="${item.thumbUrl}" alt="Page ${idx + 1}" style="${item.extraRot ? `transform: rotate(${item.extraRot}deg);` : ""}" loading="lazy" />
+              <span class="order-badge">#${idx + 1}</span>
+              <span class="select-check" aria-hidden="true">✓</span>
+              ${item.extraRot ? `<span class="rot-badge">${item.extraRot}°</span>` : ""}
+              <span class="src-badge" style="background:${doc ? doc.color : "#334155"};" title="${escapeHtml(doc ? doc.name : "")}">
+                F${item.docId} • p.${item.srcPageIndex + 1}
+              </span>
+            </div>
+            <div class="card-controls">
+              <div class="card-controls-left">
+                <button type="button" class="icon-btn move-left" title="Move left" ${idx === 0 ? "disabled" : ""}>←</button>
+                <button type="button" class="icon-btn move-right" title="Move right" ${idx === pages.length - 1 ? "disabled" : ""}>→</button>
+                <button type="button" class="icon-btn rot-btn" title="Rotate 90°">↻</button>
+                <button type="button" class="icon-btn dup-btn" title="Duplicate page">⧉</button>
+              </div>
+              <button type="button" class="icon-btn remove-btn" title="Delete page">✕</button>
+            </div>
+          `;
+
+          // Click thumbnail toggles selection
+          card.querySelector(".thumb-wrap").addEventListener("click", () => {
+            item.selected = !item.selected;
+            card.classList.toggle("selected", item.selected);
+            updateToolbarState();
+          });
+
+          // Reorder buttons (touch-friendly on Android)
+          card.querySelector(".move-left").addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (idx > 0) {
+              pushHistory();
+              [pages[idx - 1], pages[idx]] = [pages[idx], pages[idx - 1]];
+              renderWorkspace();
+            }
+          });
+          card.querySelector(".move-right").addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (idx < pages.length - 1) {
+              pushHistory();
+              [pages[idx + 1], pages[idx]] = [pages[idx], pages[idx + 1]];
+              renderWorkspace();
+            }
+          });
+
+          // Rotate 90 degrees
+          card.querySelector(".rot-btn").addEventListener("click", (e) => {
+            e.stopPropagation();
+            pushHistory();
+            item.extraRot = (item.extraRot + 90) % 360;
+            renderWorkspace();
+          });
+
+          // Duplicate page
+          card.querySelector(".dup-btn").addEventListener("click", (e) => {
+            e.stopPropagation();
+            pushHistory();
+            const clone = { ...item, uid: nextItemId++, selected: false };
+            pages.splice(idx + 1, 0, clone);
+            renderWorkspace();
+          });
+
+          // Delete page
+          card.querySelector(".remove-btn").addEventListener("click", (e) => {
+            e.stopPropagation();
+            pushHistory();
+            pages.splice(idx, 1);
+            renderWorkspace();
+          });
+
+          // Desktop Drag & Drop Reordering
+          card.addEventListener("dragstart", (e) => {
+            dragSrcIdx = idx;
+            card.classList.add("dragging");
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", String(idx));
+          });
+          card.addEventListener("dragend", () => {
+            card.classList.remove("dragging");
+            els.pageGrid.querySelectorAll(".drag-over").forEach((el) => el.classList.remove("drag-over"));
+            dragSrcIdx = null;
+          });
+          card.addEventListener("dragover", (e) => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            if (dragSrcIdx !== null && dragSrcIdx !== idx) {
+              card.classList.add("drag-over");
+            }
+          });
+          card.addEventListener("dragleave", () => card.classList.remove("drag-over"));
+          card.addEventListener("drop", (e) => {
+            e.preventDefault();
+            card.classList.remove("drag-over");
+            if (dragSrcIdx === null || dragSrcIdx === idx) return;
+            pushHistory();
+            const [moved] = pages.splice(dragSrcIdx, 1);
+            pages.splice(idx, 0, moved);
+            dragSrcIdx = null;
+            renderWorkspace();
+          });
+
+          els.pageGrid.appendChild(card);
+        });
+
+        updateToolbarState();
+      }
+
+      // --- 3. Load One or Multiple PDFs ---
+      async function loadPdfFiles(fileList) {
+        if (typeof window.pdfjsLib === "undefined" || typeof window.PDFLib === "undefined") {
+          alert("PDF libraries failed to load. Please connect once to cache them offline.");
+          return;
+        }
+
+        const pdfFiles = Array.from(fileList).filter(
+          (f) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf")
+        );
+        if (pdfFiles.length === 0) return;
+
+        if (pages.length > 0) pushHistory();
+
+        const thumbCanvas = document.createElement("canvas");
+        const thumbCtx = thumbCanvas.getContext("2d", { alpha: false });
+
+        try {
+          for (let fIdx = 0; fIdx < pdfFiles.length; fIdx++) {
+            const file = pdfFiles[fIdx];
+            setProgress(
+              true,
+              `Loading PDF ${fIdx + 1} of ${pdfFiles.length}...`,
+              0,
+              `Reading "${file.name}" (${LO.formatBytes(file.size)})...`,
+              false
+            );
+
+            const arrayBuffer = await file.arrayBuffer();
+            const masterBytes = new Uint8Array(arrayBuffer);
+
+            // Validate pdf-lib can read this file before generating thumbnails
+            try {
+              const testDoc = await window.PDFLib.PDFDocument.load(masterBytes, { ignoreEncryption: false });
+              if (testDoc.isEncrypted) {
+                alert(`"${file.name}" is password-protected and cannot be losslessly edited.`);
+                continue;
+              }
+            } catch (loadErr) {
+              alert(`Could not open "${file.name}". If it is password-protected or corrupted, unlock it first.\n\nDetails: ${loadErr.message}`);
+              continue;
+            }
+
+            // CRITICAL: Pass a copy (.slice()) to pdf.js so worker transfer never detaches masterBytes!
+            const pdfJsDoc = await window.pdfjsLib.getDocument({ data: masterBytes.slice() }).promise;
+            const totalPages = pdfJsDoc.numPages;
+
+            const docId = nextDocId++;
+            const color = DOC_COLORS[(docId - 1) % DOC_COLORS.length];
+            sourceDocs.set(docId, {
+              id: docId,
+              name: file.name,
+              size: file.size,
+              bytes: masterBytes,
+              color,
+              pageCount: totalPages
+            });
+
+            if (sourceDocs.size === 1) {
+              els.fileNameInput.value = `${file.name.replace(/\.pdf$/i, "")}_organised`;
+            }
+
+            for (let p = 1; p <= totalPages; p++) {
+              const page = await pdfJsDoc.getPage(p);
+              const vp1 = page.getViewport({ scale: 1.0 });
+              const baseIsPortrait = vp1.height > vp1.width;
+
+              const thumbScale = Math.min(240 / vp1.width, 170 / vp1.height);
+              const vpThumb = page.getViewport({ scale: thumbScale });
+              thumbCanvas.width = Math.max(1, Math.ceil(vpThumb.width));
+              thumbCanvas.height = Math.max(1, Math.ceil(vpThumb.height));
+
+              thumbCtx.fillStyle = "#FFFFFF";
+              thumbCtx.fillRect(0, 0, thumbCanvas.width, thumbCanvas.height);
+              await page.render({ canvasContext: thumbCtx, viewport: vpThumb }).promise;
+              const thumbUrl = thumbCanvas.toDataURL("image/jpeg", 0.72);
+
+              pages.push({
+                uid: nextItemId++,
+                docId,
+                srcPageIndex: p - 1,
+                thumbUrl,
+                baseIsPortrait,
+                extraRot: 0,
+                selected: false
+              });
+
+              setProgress(
+                true,
+                `Generating thumbnails (${file.name})...`,
+                (p / totalPages) * 100,
+                `Loaded page ${p} of ${totalPages}`,
+                false
+              );
+              if (p % 6 === 0) await new Promise((r) => setTimeout(r, 0));
+            }
+
+            // Free pdf.js worker memory immediately after thumbnails are built
+            await pdfJsDoc.destroy();
+          }
+
+          setProgress(false, "", 0);
+          renderWorkspace();
+        } catch (err) {
+          console.error(err);
+          setProgress(true, "Error loading PDF", 0, err.message || "Unexpected PDF error.", false);
+        } finally {
+          thumbCanvas.width = 0;
+          thumbCanvas.height = 0;
+        }
+      }
+
+      // Upload Events
+      els.dropZone.addEventListener("click", () => els.fileInput.click());
+      els.addMoreBtn.addEventListener("click", () => els.fileInput.click());
+      els.dropZone.addEventListener("dragover", (e) => { e.preventDefault(); els.dropZone.classList.add("dragover"); });
+      els.dropZone.addEventListener("dragleave", () => els.dropZone.classList.remove("dragover"));
+      els.dropZone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        els.dropZone.classList.remove("dragover");
+        if (e.dataTransfer.files.length) loadPdfFiles(e.dataTransfer.files);
+      });
+      els.fileInput.addEventListener("change", (e) => {
+        if (e.target.files.length) loadPdfFiles(e.target.files);
+        els.fileInput.value = "";
+      });
+
+      // --- 4. Bulk Selection & Surgery Actions ---
+      function applyRangeSelection() {
+        if (pages.length === 0) return;
+        const { pages: parsedSet, invalidTokens } = LO.parsePageRange(els.rangeInput.value, pages.length);
+        if (invalidTokens.length > 0) {
+          els.rangeWarning.textContent = `Ignored/adjusted tokens: ${invalidTokens.join(", ")}`;
+          els.rangeWarning.classList.remove("hidden");
+        } else {
+          els.rangeWarning.classList.add("hidden");
+        }
+        pages.forEach((p, i) => { p.selected = parsedSet.has(i + 1); });
+        renderWorkspace();
+      }
+
+      els.applyRangeBtn.addEventListener("click", applyRangeSelection);
+      els.rangeInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") applyRangeSelection();
+      });
+
+      els.selectAllBtn.addEventListener("click", () => {
+        pages.forEach((p) => (p.selected = true));
+        els.rangeWarning.classList.add("hidden");
+        renderWorkspace();
+      });
+
+      els.deselectAllBtn.addEventListener("click", () => {
+        pages.forEach((p) => (p.selected = false));
+        els.rangeWarning.classList.add("hidden");
+        renderWorkspace();
+      });
+
+      els.invertSelBtn.addEventListener("click", () => {
+        pages.forEach((p) => (p.selected = !p.selected));
+        els.rangeWarning.classList.add("hidden");
+        renderWorkspace();
+      });
+
+      els.rotateSelBtn.addEventListener("click", () => {
+        if (!pages.some((p) => p.selected)) return;
+        pushHistory();
+        pages.forEach((p) => {
+          if (p.selected) p.extraRot = (p.extraRot + 90) % 360;
+        });
+        renderWorkspace();
+      });
+
+      els.reverseOrderBtn.addEventListener("click", () => {
+        if (pages.length < 2) return;
+        pushHistory();
+        pages.reverse();
+        renderWorkspace();
+      });
+
+      els.deleteSelBtn.addEventListener("click", () => {
+        if (!pages.some((p) => p.selected)) return;
+        pushHistory();
+        pages = pages.filter((p) => !p.selected);
+        renderWorkspace();
+      });
+
+      els.clearAllBtn.addEventListener("click", () => {
+        pages = [];
+        historyStack = [];
+        sourceDocs.clear();
+        nextDocId = 1;
+        els.rangeInput.value = "";
+        els.rangeWarning.classList.add("hidden");
+        els.progressPanel.classList.add("hidden");
+        renderWorkspace();
+      });
+
+      els.cancelBtn.addEventListener("click", () => {
+        cancelRequested = true;
+        els.cancelBtn.disabled = true;
+        els.statusMsg.textContent = "Cancelling...";
+      });
+
+      // --- 5. Lossless Vector PDF Export (Merge / Reorder / Rotate / Split) ---
+      async function exportPdf(targetPages, suffix) {
+        if (targetPages.length === 0) return;
+
+        cancelRequested = false;
+        els.cancelBtn.disabled = false;
+        els.exportAllBtn.disabled = true;
+        els.extractSelBtn.disabled = true;
+
+        try {
+          const { PDFDocument, degrees } = window.PDFLib;
+          const outDoc = await PDFDocument.create();
+
+          // Load each referenced source PDF once into pdf-lib
+          const neededDocIds = Array.from(new Set(targetPages.map((p) => p.docId)));
+          const loadedLibDocs = new Map();
+
+          setProgress(true, "Preparing source PDFs...", 5, `Opening ${neededDocIds.length} source document(s)...`, true);
+          for (const docId of neededDocIds) {
+            if (cancelRequested) throw new Error("CANCELLED");
+            const src = sourceDocs.get(docId);
+            if (!src) continue;
+            const libDoc = await PDFDocument.load(src.bytes);
+            loadedLibDocs.set(docId, libDoc);
+          }
+
+          // Copy pages in exact workspace order with native lossless rotation
+          for (let i = 0; i < targetPages.length; i++) {
+            if (cancelRequested) throw new Error("CANCELLED");
+
+            const item = targetPages[i];
+            const libDoc = loadedLibDocs.get(item.docId);
+            const [copiedPage] = await outDoc.copyPages(libDoc, [item.srcPageIndex]);
+
+            if (item.extraRot) {
+              const currentAngle = copiedPage.getRotation().angle || 0;
+              copiedPage.setRotation(degrees((currentAngle + item.extraRot) % 360));
+            }
+            outDoc.addPage(copiedPage);
+
+            if (i % 5 === 0 || i === targetPages.length - 1) {
+              const pct = 10 + ((i + 1) / targetPages.length) * 80;
+              setProgress(true, "Assembling lossless PDF...", pct, `Copied page ${i + 1} of ${targetPages.length}`, true);
+              await new Promise((r) => setTimeout(r, 5));
+            }
+          }
+
+          setProgress(true, "Finalizing PDF...", 95, "Writing vector structure locally...", false);
+          await new Promise((r) => setTimeout(r, 20));
+
+          const pdfBytes = await outDoc.save({ useObjectStreams: true });
+          const blob = new Blob([pdfBytes], { type: "application/pdf" });
+
+          const baseName = (els.fileNameInput.value.trim() || "Organised_Document").replace(/[\\/:*?"<>|]/g, "_");
+          const outName = suffix ? `${baseName}_${suffix}.pdf` : `${baseName}.pdf`;
+
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = outName;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+          setProgress(
+            true,
+            "Done!",
+            100,
+            `Downloaded "${outName}" (${targetPages.length} pages, ${LO.formatBytes(blob.size)}) — 100% lossless.`,
+            false
+          );
+        } catch (err) {
+          if (err && err.message === "CANCELLED") {
+            setProgress(true, "Export cancelled", 0, "Stopped cleanly. No file was generated.", false);
+          } else {
+            console.error(err);
+            setProgress(true, "Export failed", 0, `Error: ${err.message}`, false);
+          }
+        } finally {
+          updateToolbarState();
+        }
+      }
+
+      els.exportAllBtn.addEventListener("click", () => exportPdf(pages, ""));
+      els.extractSelBtn.addEventListener("click", () => {
+        const selected = pages.filter((p) => p.selected);
+        exportPdf(selected, "extracted");
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>PDF to HD PPTX — LocalOffice</title>
+
+  <link rel="stylesheet" href="../shared/styles.css" />
+  <script src="../shared/utils.js"></script>
+
+  <!-- UMD builds: cached offline by Service Worker on GitHub Pages & work directly via file:// -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+</head>
+<body>
+  <div class="container">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <a href="../index.html" class="back-link">← All Tools</a>
+        <div class="page-title">
+          <h1>PDF to HD PPTX Converter</h1>
+          <p>Lock fonts & layouts as sharp image slides with full page, orientation, and layout control.</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="status-pill" id="networkPill">
+          <span class="status-dot"></span>
+          <span id="networkText">Online • 100% Local</span>
+        </div>
+        <button class="btn" id="themeToggle" aria-label="Toggle color theme">☀ Light</button>
+      </div>
+    </header>
+
+    <!-- Upload Area -->
+    <div class="drop-zone" id="dropZone">
+      <div class="drop-zone-icon">📄</div>
+      <h2 id="dropTitle">Drop your PDF here or click to browse</h2>
+      <p id="dropSubtitle">100% private browser conversion • Regional fonts (Odia, Hindi, etc.) stay razor-sharp</p>
+      <input type="file" id="fileInput" accept="application/pdf" class="hidden" />
+    </div>
+
+    <!-- Layout, Orientation & Quality Settings -->
+    <section class="panel">
+      <div class="panel-title">Slide Layout, Image Orientation & Quality Settings</div>
+      <div class="controls-grid">
+        <!-- Output PPTX Slide Orientation & Aspect Ratio -->
+        <div class="control-group">
+          <label for="slideLayout">PPTX Slide Layout</label>
+          <select id="slideLayout">
+            <option value="landscape-16x9" selected>Landscape — 16:9 Widescreen (13.33" × 7.5")</option>
+            <option value="landscape-4x3">Landscape — 4:3 Standard (10" × 7.5")</option>
+            <option value="portrait-9x16">Portrait — 9:16 Vertical (7.5" × 13.33")</option>
+            <option value="portrait-a4">Portrait — A4 Document (8.27" × 11.69")</option>
+          </select>
+          <span class="control-hint">Forces the PowerPoint deck orientation.</span>
+        </div>
+
+        <!-- Image Orientation Handling -->
+        <div class="control-group">
+          <label for="imageOrient">Image Orientation Rule</label>
+          <select id="imageOrient">
+            <option value="original" selected>Keep Original Page Orientation</option>
+            <option value="match-slide">Auto-Rotate to Match Slide Layout</option>
+            <option value="force-landscape">Force All Images Landscape (Rotate Portrait 90°)</option>
+            <option value="force-portrait">Force All Images Portrait (Rotate Landscape 90°)</option>
+          </select>
+          <span class="control-hint">Controls how individual PDF images are oriented.</span>
+        </div>
+
+        <!-- Image Fit Mode -->
+        <div class="control-group">
+          <label for="fitMode">Image Fit Mode</label>
+          <select id="fitMode">
+            <option value="contain" selected>Fit Cleanly (No Cropping)</option>
+            <option value="cover">Fill Slide (Full-Bleed Center Crop)</option>
+          </select>
+          <span class="control-hint">Contain preserves all edges; Fill removes margins.</span>
+        </div>
+
+        <!-- Snapshot DPI -->
+        <div class="control-group">
+          <label for="dpiSelect">Snapshot Quality (DPI)</label>
+          <select id="dpiSelect">
+            <option value="150">150 DPI — Standard (Smallest file)</option>
+            <option value="220">220 DPI — Sharp HD (Balanced)</option>
+            <option value="300" selected>300 DPI — Ultra HD (Crispest text)</option>
+          </select>
+          <span class="control-hint">Higher DPI = sharper text, larger file.</span>
+        </div>
+
+        <!-- Image Format -->
+        <div class="control-group">
+          <label for="formatSelect">Image Compression</label>
+          <select id="formatSelect">
+            <option value="png" selected>PNG — Lossless (Best for sharp text)</option>
+            <option value="jpeg">JPEG 95% — HD (~75% smaller .pptx)</option>
+          </select>
+          <span class="control-hint">Use JPEG 95% for WhatsApp/email sharing.</span>
+        </div>
+
+        <!-- Background Color -->
+        <div class="control-group">
+          <label for="bgSelect">Slide Background</label>
+          <select id="bgSelect">
+            <option value="FFFFFF" selected>White (#FFFFFF)</option>
+            <option value="000000">Black (#000000)</option>
+            <option value="0F172A">Slate Dark (#0F172A)</option>
+          </select>
+          <span class="control-hint">Visible only if margins appear in Fit mode.</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Page Selection & Export Toolbar -->
+    <section class="panel hidden" id="selectionPanel">
+      <div class="panel-title">Page Selection & Filters</div>
+
+      <!-- Custom Range Input -->
+      <div class="toolbar" style="margin-bottom: 14px;">
+        <div class="toolbar-group" style="flex: 1; min-width: 260px;">
+          <input
+            type="text"
+            id="rangeInput"
+            placeholder="e.g., 2-40 or 1, 3, 5-12"
+            style="max-width: 300px;"
+            aria-label="Page range input"
+          />
+          <button class="btn btn-sm" id="applyRangeBtn">Apply Range</button>
+          <span id="selectionCount" style="font-size: 0.85rem; color: var(--muted); font-weight: 600;"></span>
+        </div>
+
+        <div class="toolbar-group">
+          <button class="btn btn-primary" id="convertBtn">Export .PPTX</button>
+        </div>
+      </div>
+
+      <!-- Quick Orientation & Selection Buttons -->
+      <div class="toolbar-group">
+        <button class="btn btn-sm" id="selectAllBtn">Select All</button>
+        <button class="btn btn-sm" id="onlyLandscapeBtn">Only Landscape</button>
+        <button class="btn btn-sm" id="onlyPortraitBtn">Only Portrait</button>
+        <button class="btn btn-sm" id="invertSelBtn">Invert Selection</button>
+        <button class="btn btn-sm" id="clearSelBtn">Clear All</button>
+        <button class="btn btn-sm" id="resetRotBtn">Reset Rotations</button>
+      </div>
+
+      <div id="rangeWarning" class="warning-text hidden"></div>
+    </section>
+
+    <!-- Progress Bar -->
+    <section class="panel hidden" id="progressPanel">
+      <div class="progress-header">
+        <strong id="progressLabel">Processing...</strong>
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <span id="progressPct" style="font-weight: 700;">0%</span>
+          <button class="btn btn-danger btn-sm hidden" id="cancelBtn">Cancel</button>
+        </div>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+      <div class="status-msg" id="statusMsg"></div>
+    </section>
+
+    <!-- Visual Page Selector Grid -->
+    <section id="previewSection" class="hidden">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+        <h3 style="font-size: 0.98rem;">Pages (Click a page to include/exclude, or ↻ to rotate 90°)</h3>
+        <span style="font-size: 0.8rem; color: var(--muted);" id="orientationSummary"></span>
+      </div>
+      <div class="page-grid" id="pageGrid"></div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const LO = window.LocalOffice;
+      const PREF_KEY = "localoffice_pdf2pptx_v2";
+
+      // Slide layout presets in inches
+      const SLIDE_LAYOUTS = {
+        "landscape-16x9": { name: "LO_LAND_16_9", w: 13.333, h: 7.5, isPortrait: false },
+        "landscape-4x3":  { name: "LO_LAND_4_3",  w: 10.0,   h: 7.5, isPortrait: false },
+        "portrait-9x16":  { name: "LO_PORT_9_16", w: 7.5,    h: 13.333, isPortrait: true },
+        "portrait-a4":    { name: "LO_PORT_A4",   w: 8.27,   h: 11.69, isPortrait: true }
+      };
+
+      // Init shared UI helpers & PDF.js worker
+      LO.initTheme("themeToggle");
+      LO.initNetworkStatus("networkPill", "networkText");
+      LO.configurePdfWorker();
+
+      // App State
+      let loadedPdf = null;
+      let loadedFileName = "presentation";
+      let pageStates = []; // { pageNum, baseIsPortrait, selected, manualRot (0|90|180|270) }
+      let cancelRequested = false;
+
+      // DOM References
+      const els = {
+        dropZone: document.getElementById("dropZone"),
+        fileInput: document.getElementById("fileInput"),
+        dropTitle: document.getElementById("dropTitle"),
+        dropSubtitle: document.getElementById("dropSubtitle"),
+        slideLayout: document.getElementById("slideLayout"),
+        imageOrient: document.getElementById("imageOrient"),
+        fitMode: document.getElementById("fitMode"),
+        dpiSelect: document.getElementById("dpiSelect"),
+        formatSelect: document.getElementById("formatSelect"),
+        bgSelect: document.getElementById("bgSelect"),
+        selectionPanel: document.getElementById("selectionPanel"),
+        rangeInput: document.getElementById("rangeInput"),
+        applyRangeBtn: document.getElementById("applyRangeBtn"),
+        rangeWarning: document.getElementById("rangeWarning"),
+        selectionCount: document.getElementById("selectionCount"),
+        selectAllBtn: document.getElementById("selectAllBtn"),
+        onlyLandscapeBtn: document.getElementById("onlyLandscapeBtn"),
+        onlyPortraitBtn: document.getElementById("onlyPortraitBtn"),
+        invertSelBtn: document.getElementById("invertSelBtn"),
+        clearSelBtn: document.getElementById("clearSelBtn"),
+        resetRotBtn: document.getElementById("resetRotBtn"),
+        convertBtn: document.getElementById("convertBtn"),
+        progressPanel: document.getElementById("progressPanel"),
+        progressLabel: document.getElementById("progressLabel"),
+        progressPct: document.getElementById("progressPct"),
+        progressFill: document.getElementById("progressFill"),
+        statusMsg: document.getElementById("statusMsg"),
+        cancelBtn: document.getElementById("cancelBtn"),
+        previewSection: document.getElementById("previewSection"),
+        orientationSummary: document.getElementById("orientationSummary"),
+        pageGrid: document.getElementById("pageGrid")
+      };
+
+      // --- 1. Restore & Save Preferences ---
+      const prefs = LO.loadPrefs(PREF_KEY, {
+        slideLayout: "landscape-16x9",
+        imageOrient: "original",
+        fitMode: "contain",
+        dpi: "300",
+        format: "png",
+        bg: "FFFFFF"
+      });
+      els.slideLayout.value = prefs.slideLayout;
+      els.imageOrient.value = prefs.imageOrient;
+      els.fitMode.value = prefs.fitMode;
+      els.dpiSelect.value = prefs.dpi;
+      els.formatSelect.value = prefs.format;
+      els.bgSelect.value = prefs.bg;
+
+      function persistSettings() {
+        LO.savePrefs(PREF_KEY, {
+          slideLayout: els.slideLayout.value,
+          imageOrient: els.imageOrient.value,
+          fitMode: els.fitMode.value,
+          dpi: els.dpiSelect.value,
+          format: els.formatSelect.value,
+          bg: els.bgSelect.value
+        });
+      }
+
+      [els.slideLayout, els.imageOrient, els.fitMode, els.dpiSelect, els.formatSelect, els.bgSelect]
+        .forEach((el) => el.addEventListener("change", () => {
+          persistSettings();
+          if (pageStates.length > 0) updateCardsUI(false);
+        }));
+
+      // --- 2. Helpers ---
+      function setProgress(visible, label, pct, msg = "", showCancel = false) {
+        els.progressPanel.classList.toggle("hidden", !visible);
+        els.progressLabel.textContent = label;
+        els.progressPct.textContent = `${Math.round(pct)}%`;
+        els.progressFill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+        els.statusMsg.textContent = msg;
+        els.cancelBtn.classList.toggle("hidden", !showCancel);
+      }
+
+      /**
+       * Computes total extra rotation (degrees) for a page based on manual rotation + global image orientation rule.
+       */
+      function computeExtraRotation(ps) {
+        let extra = ps.manualRot % 360;
+        // Effective portrait state after manual rotation
+        const swappedByManual = (extra === 90 || extra === 270);
+        const effPortrait = swappedByManual ? !ps.baseIsPortrait : ps.baseIsPortrait;
+
+        const rule = els.imageOrient.value;
+        const slideIsPortrait = SLIDE_LAYOUTS[els.slideLayout.value].isPortrait;
+
+        if (rule === "force-landscape" && effPortrait) {
+          extra = (extra + 90) % 360;
+        } else if (rule === "force-portrait" && !effPortrait) {
+          extra = (extra + 90) % 360;
+        } else if (rule === "match-slide" && effPortrait !== slideIsPortrait) {
+          extra = (extra + 90) % 360;
+        }
+        return extra;
+      }
+
+      function updateCardsUI(syncRangeText = true) {
+        const cards = els.pageGrid.querySelectorAll(".page-card");
+        const selectedNums = [];
+        let portraitCount = 0;
+        let landscapeCount = 0;
+
+        pageStates.forEach((ps, idx) => {
+          if (ps.selected) selectedNums.push(ps.pageNum);
+          if (ps.baseIsPortrait) portraitCount++;
+          else landscapeCount++;
+
+          const card = cards[idx];
+          if (!card) return;
+
+          card.classList.toggle("selected", ps.selected);
+          card.classList.toggle("excluded", !ps.selected);
+          card.querySelector(".page-state").textContent = ps.selected ? "Included" : "Excluded";
+
+          const totalExtra = computeExtraRotation(ps);
+          const img = card.querySelector("img");
+          img.style.transform = totalExtra ? `rotate(${totalExtra}deg)` : "";
+
+          const rotBadge = card.querySelector(".rot-badge");
+          if (totalExtra) {
+            rotBadge.textContent = `${totalExtra}°`;
+            rotBadge.classList.remove("hidden");
+          } else {
+            rotBadge.classList.add("hidden");
+          }
+        });
+
+        els.selectionCount.textContent = `${selectedNums.length} / ${pageStates.length} selected`;
+        els.orientationSummary.textContent = `${landscapeCount} Landscape • ${portraitCount} Portrait`;
+        els.convertBtn.disabled = selectedNums.length === 0;
+
+        if (syncRangeText) {
+          els.rangeInput.value = LO.formatPageRange(selectedNums);
+        }
+      }
+
+      // --- 3. File Upload Handlers ---
+      els.dropZone.addEventListener("click", () => els.fileInput.click());
+      els.dropZone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        els.dropZone.classList.add("dragover");
+      });
+      els.dropZone.addEventListener("dragleave", () => els.dropZone.classList.remove("dragover"));
+      els.dropZone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        els.dropZone.classList.remove("dragover");
+        const file = e.dataTransfer.files[0];
+        if (file && file.type === "application/pdf") handleFile(file);
+      });
+      els.fileInput.addEventListener("change", (e) => {
+        const file = e.target.files[0];
+        if (file) handleFile(file);
+      });
+
+      // --- 4. Load PDF & Build Thumbnail Grid ---
+      async function handleFile(file) {
+        if (typeof window.pdfjsLib === "undefined" || typeof window.PptxGenJS === "undefined") {
+          alert("Libraries failed to load. Connect to the internet once so the offline cache can save them, then reload.");
+          return;
+        }
+
+        loadedFileName = file.name.replace(/\.pdf$/i, "");
+        els.dropTitle.textContent = file.name;
+        els.dropSubtitle.textContent = `${LO.formatBytes(file.size)} — Click or drop another PDF to replace`;
+
+        els.pageGrid.innerHTML = "";
+        els.selectionPanel.classList.add("hidden");
+        els.previewSection.classList.add("hidden");
+        els.rangeWarning.classList.add("hidden");
+        setProgress(true, "Loading PDF...", 0, "Reading pages and detecting orientations...");
+
+        try {
+          const arrayBuffer = await file.arrayBuffer();
+          loadedPdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+          const total = loadedPdf.numPages;
+          pageStates = [];
+
+          const thumbCanvas = document.createElement("canvas");
+          const thumbCtx = thumbCanvas.getContext("2d");
+
+          for (let i = 1; i <= total; i++) {
+            const page = await loadedPdf.getPage(i);
+            const vp1 = page.getViewport({ scale: 1.0 });
+            const baseIsPortrait = vp1.height > vp1.width;
+
+            // Lightweight thumbnail to keep RAM low even on 100+ page PDFs
+            const thumbScale = Math.min(260 / vp1.width, 180 / vp1.height);
+            const vpThumb = page.getViewport({ scale: thumbScale });
+            thumbCanvas.width = Math.ceil(vpThumb.width);
+            thumbCanvas.height = Math.ceil(vpThumb.height);
+
+            thumbCtx.fillStyle = "#FFFFFF";
+            thumbCtx.fillRect(0, 0, thumbCanvas.width, thumbCanvas.height);
+            await page.render({ canvasContext: thumbCtx, viewport: vpThumb }).promise;
+            const thumbUrl = thumbCanvas.toDataURL("image/jpeg", 0.72);
+
+            // Default: ALL pages selected (user has full control)
+            pageStates.push({
+              pageNum: i,
+              baseIsPortrait,
+              selected: true,
+              manualRot: 0
+            });
+
+            const card = document.createElement("div");
+            card.className = "page-card selected";
+            card.innerHTML = `
+              <div class="thumb-wrap" title="Click to include or exclude page ${i}">
+                <img src="${thumbUrl}" alt="Page ${i}" loading="lazy" />
+                <span class="orient-tag ${baseIsPortrait ? "orient-portrait" : "orient-landscape"}">
+                  ${baseIsPortrait ? "Portrait" : "Landscape"}
+                </span>
+                <span class="rot-badge hidden">0°</span>
+              </div>
+              <div class="page-meta">
+                <div class="page-meta-left" title="Toggle page ${i}">
+                  <strong>Page ${i}</strong>
+                  <span class="page-state">Included</span>
+                </div>
+                <button class="icon-btn rotate-btn" type="button" title="Rotate page ${i} by 90°">↻ 90°</button>
+              </div>
+            `;
+
+            const toggleSelect = () => {
+              pageStates[i - 1].selected = !pageStates[i - 1].selected;
+              updateCardsUI(true);
+            };
+            card.querySelector(".thumb-wrap").addEventListener("click", toggleSelect);
+            card.querySelector(".page-meta-left").addEventListener("click", toggleSelect);
+            card.querySelector(".rotate-btn").addEventListener("click", (e) => {
+              e.stopPropagation();
+              pageStates[i - 1].manualRot = (pageStates[i - 1].manualRot + 90) % 360;
+              updateCardsUI(false);
+            });
+
+            els.pageGrid.appendChild(card);
+            setProgress(true, "Generating previews...", (i / total) * 100, `Loaded page ${i} of ${total}`);
+            if (i % 6 === 0) await new Promise((r) => setTimeout(r, 0));
+          }
+
+          thumbCanvas.width = 0;
+          thumbCanvas.height = 0;
+
+          setProgress(false, "", 0);
+          els.selectionPanel.classList.remove("hidden");
+          els.previewSection.classList.remove("hidden");
+          updateCardsUI(true);
+        } catch (err) {
+          console.error(err);
+          setProgress(true, "Failed to load PDF", 0, err.message || "Unsupported or corrupted PDF file.");
+        }
+      }
+
+      // --- 5. Page Selection & Range Controls ---
+      function applyRangeFromInput() {
+        if (!pageStates.length) return;
+        const { pages, invalidTokens } = LO.parsePageRange(els.rangeInput.value, pageStates.length);
+
+        if (invalidTokens.length > 0) {
+          els.rangeWarning.textContent = `Ignored/adjusted tokens: ${invalidTokens.join(", ")}`;
+          els.rangeWarning.classList.remove("hidden");
+        } else {
+          els.rangeWarning.classList.add("hidden");
+        }
+
+        pageStates.forEach((ps) => {
+          ps.selected = pages.has(ps.pageNum);
+        });
+        updateCardsUI(true);
+      }
+
+      els.applyRangeBtn.addEventListener("click", applyRangeFromInput);
+      els.rangeInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") applyRangeFromInput();
+      });
+
+      els.selectAllBtn.addEventListener("click", () => {
+        pageStates.forEach((ps) => (ps.selected = true));
+        els.rangeWarning.classList.add("hidden");
+        updateCardsUI(true);
+      });
+
+      els.onlyLandscapeBtn.addEventListener("click", () => {
+        pageStates.forEach((ps) => (ps.selected = !ps.baseIsPortrait));
+        els.rangeWarning.classList.add("hidden");
+        updateCardsUI(true);
+      });
+
+      els.onlyPortraitBtn.addEventListener("click", () => {
+        pageStates.forEach((ps) => (ps.selected = ps.baseIsPortrait));
+        els.rangeWarning.classList.add("hidden");
+        updateCardsUI(true);
+      });
+
+      els.invertSelBtn.addEventListener("click", () => {
+        pageStates.forEach((ps) => (ps.selected = !ps.selected));
+        els.rangeWarning.classList.add("hidden");
+        updateCardsUI(true);
+      });
+
+      els.clearSelBtn.addEventListener("click", () => {
+        pageStates.forEach((ps) => (ps.selected = false));
+        els.rangeWarning.classList.add("hidden");
+        updateCardsUI(true);
+      });
+
+      els.resetRotBtn.addEventListener("click", () => {
+        pageStates.forEach((ps) => (ps.manualRot = 0));
+        updateCardsUI(false);
+      });
+
+      els.cancelBtn.addEventListener("click", () => {
+        cancelRequested = true;
+        els.cancelBtn.disabled = true;
+        els.statusMsg.textContent = "Cancelling after current page...";
+      });
+
+      // --- 6. High-Definition Sequential PPTX Export ---
+      els.convertBtn.addEventListener("click", async () => {
+        if (!loadedPdf) return;
+        const selectedPages = pageStates.filter((ps) => ps.selected);
+        if (selectedPages.length === 0) return;
+
+        cancelRequested = false;
+        els.cancelBtn.disabled = false;
+        els.convertBtn.disabled = true;
+
+        const layoutCfg = SLIDE_LAYOUTS[els.slideLayout.value];
+        const fitMode = els.fitMode.value; // "contain" | "cover"
+        const targetDpi = parseInt(els.dpiSelect.value, 10);
+        const scale = targetDpi / 72;
+        const format = els.formatSelect.value; // "png" | "jpeg"
+        const bgHex = els.bgSelect.value;
+
+        setProgress(
+          true,
+          `Rendering ${selectedPages.length} slides at ${targetDpi} DPI...`,
+          0,
+          `Preparing ${els.slideLayout.options[els.slideLayout.selectedIndex].text}...`,
+          true
+        );
+
+        const renderCanvas = document.createElement("canvas");
+        const renderCtx = renderCanvas.getContext("2d", { alpha: false });
+        const cropCanvas = document.createElement("canvas");
+        const cropCtx = cropCanvas.getContext("2d", { alpha: false });
+
+        try {
+          const pptx = new window.PptxGenJS();
+          pptx.defineLayout({
+            name: layoutCfg.name,
+            width: layoutCfg.w,
+            height: layoutCfg.h
+          });
+          pptx.layout = layoutCfg.name;
+
+          const slideW = layoutCfg.w;
+          const slideH = layoutCfg.h;
+          const slideRatio = slideW / slideH;
+
+          for (let idx = 0; idx < selectedPages.length; idx++) {
+            if (cancelRequested) {
+              throw new Error("CANCELLED_BY_USER");
+            }
+
+            const ps = selectedPages[idx];
+            const pct = (idx / selectedPages.length) * 90;
+            setProgress(
+              true,
+              `Rendering slide ${idx + 1} of ${selectedPages.length} (${targetDpi} DPI)...`,
+              pct,
+              `Capturing PDF Page ${ps.pageNum} as sharp ${format.toUpperCase()}...`,
+              true
+            );
+
+            const page = await loadedPdf.getPage(ps.pageNum);
+            const extraRot = computeExtraRotation(ps);
+            const finalRotation = (page.rotate + extraRot) % 360;
+            const viewport = page.getViewport({ scale, rotation: finalRotation });
+
+            renderCanvas.width = Math.ceil(viewport.width);
+            renderCanvas.height = Math.ceil(viewport.height);
+
+            renderCtx.fillStyle = "#FFFFFF";
+            renderCtx.fillRect(0, 0, renderCanvas.width, renderCanvas.height);
+
+            await page.render({
+              canvasContext: renderCtx,
+              viewport,
+              intent: "print"
+            }).promise;
+
+            let outputCanvas = renderCanvas;
+            let drawW, drawH, drawX, drawY;
+
+            const imgRatio = renderCanvas.width / renderCanvas.height;
+
+            if (fitMode === "cover") {
+              // Center-crop directly on canvas so full-bleed looks identical in PowerPoint, WPS & Google Slides
+              let srcX = 0, srcY = 0, srcW = renderCanvas.width, srcH = renderCanvas.height;
+              if (imgRatio > slideRatio) {
+                srcW = Math.round(renderCanvas.height * slideRatio);
+                srcX = Math.round((renderCanvas.width - srcW) / 2);
+              } else {
+                srcH = Math.round(renderCanvas.width / slideRatio);
+                srcY = Math.round((renderCanvas.height - srcH) / 2);
+              }
+              cropCanvas.width = srcW;
+              cropCanvas.height = srcH;
+              cropCtx.drawImage(renderCanvas, srcX, srcY, srcW, srcH, 0, 0, srcW, srcH);
+              outputCanvas = cropCanvas;
+              drawX = 0;
+              drawY = 0;
+              drawW = slideW;
+              drawH = slideH;
+            } else {
+              // Fit cleanly without stretching or cropping
+              if (imgRatio > slideRatio) {
+                drawW = slideW;
+                drawH = slideW / imgRatio;
+                drawX = 0;
+                drawY = (slideH - drawH) / 2;
+              } else {
+                drawH = slideH;
+                drawW = slideH * imgRatio;
+                drawY = 0;
+                drawX = (slideW - drawW) / 2;
+              }
+            }
+
+            const dataUrl = format === "png"
+              ? outputCanvas.toDataURL("image/png")
+              : outputCanvas.toDataURL("image/jpeg", 0.95);
+
+            const slide = pptx.addSlide();
+            slide.background = { color: bgHex };
+            slide.addImage({
+              data: dataUrl,
+              x: drawX,
+              y: drawY,
+              w: drawW,
+              h: drawH
+            });
+
+            // Yield to keep UI & Cancel button responsive
+            await new Promise((r) => setTimeout(r, 15));
+          }
+
+          // Release canvas memory before ZIP packaging
+          renderCanvas.width = 0;
+          renderCanvas.height = 0;
+          cropCanvas.width = 0;
+          cropCanvas.height = 0;
+
+          setProgress(
+            true,
+            "Packaging .PPTX file...",
+            95,
+            "Building PowerPoint archive locally (may take a few seconds for large 300 DPI PNG decks)...",
+            false
+          );
+          await new Promise((r) => setTimeout(r, 30));
+
+          const suffix = layoutCfg.isPortrait ? "Portrait" : "Landscape";
+          const outName = `${loadedFileName}_${suffix}_${targetDpi}DPI.pptx`;
+          await pptx.writeFile({ fileName: outName });
+
+          setProgress(
+            true,
+            "Done!",
+            100,
+            `Downloaded "${outName}" (${selectedPages.length} slides).`,
+            false
+          );
+        } catch (err) {
+          if (err && err.message === "CANCELLED_BY_USER") {
+            setProgress(true, "Export cancelled", 0, "No file was generated. You can adjust your settings and try again.", false);
+          } else {
+            console.error(err);
+            setProgress(
+              true,
+              "Conversion failed",
+              0,
+              `Error: ${err.message}. Tip: For very large PDFs at 300 DPI PNG, try 220 DPI or JPEG 95%.`,
+              false
+            );
+          }
+        } finally {
+          renderCanvas.width = 0;
+          renderCanvas.height = 0;
+          cropCanvas.width = 0;
+          cropCanvas.height = 0;
+          els.convertBtn.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

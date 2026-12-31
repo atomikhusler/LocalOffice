@@ -1,0 +1,1066 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Signature Pad &amp; PDF Stamper — LocalOffice</title>
+
+  <link rel="stylesheet" href="../shared/styles.css" />
+  <script src="../shared/utils.js"></script>
+
+  <!-- UMD builds: cached offline by Service Worker & works directly via file:// -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+
+  <style>
+    .tab-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      padding: 8px 14px;
+      border-radius: 9px;
+      font-size: 0.84rem;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    /* Signature Drawing Pad */
+    .pad-wrap {
+      background: #ffffff;
+      border: 2px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      position: relative;
+      height: 210px;
+      touch-action: none;
+    }
+    #drawCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: crosshair;
+      touch-action: none;
+    }
+    .pad-guide {
+      position: absolute;
+      left: 24px;
+      right: 24px;
+      bottom: 42px;
+      border-bottom: 1.5px dashed #cbd5e1;
+      pointer-events: none;
+    }
+    .pad-guide span {
+      position: absolute;
+      right: 0;
+      bottom: -20px;
+      font-size: 0.72rem;
+      color: #94a3b8;
+      font-weight: 600;
+    }
+
+    /* Checkerboard Transparent Preview */
+    .checkerboard {
+      background-image:
+        linear-gradient(45deg, #cbd5e1 25%, transparent 25%),
+        linear-gradient(-45deg, #cbd5e1 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #cbd5e1 75%),
+        linear-gradient(-45deg, transparent 75%, #cbd5e1 75%);
+      background-size: 14px 14px;
+      background-position: 0 0, 0 7px, 7px -7px, -7px 0;
+      background-color: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      min-height: 110px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+    }
+    .checkerboard img {
+      max-width: 100%;
+      max-height: 120px;
+      object-fit: contain;
+    }
+
+    .color-dots {
+      display: inline-flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .color-dot {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 2px solid var(--border);
+      cursor: pointer;
+    }
+    .color-dot.active {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* Interactive PDF Stamper Stage */
+    .pdf-stage-wrap {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      justify-content: center;
+      overflow: auto;
+    }
+    .pdf-canvas-box {
+      position: relative;
+      display: inline-block;
+      line-height: 0;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      user-select: none;
+      touch-action: none;
+    }
+    #pdfCanvas {
+      display: block;
+      max-width: 100%;
+      height: auto;
+    }
+    .stamp-overlay {
+      position: absolute;
+      border: 2px dashed var(--accent);
+      background: rgba(59, 130, 246, 0.08);
+      cursor: move;
+      touch-action: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .stamp-overlay.active {
+      border-style: solid;
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.35);
+    }
+    .stamp-overlay img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      pointer-events: none;
+    }
+    .stamp-del {
+      position: absolute;
+      top: -12px;
+      right: -12px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: none;
+      background: var(--danger);
+      color: #fff;
+      font-size: 0.72rem;
+      font-weight: 800;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+    }
+    .stamp-resize {
+      position: absolute;
+      right: -8px;
+      bottom: -8px;
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      background: var(--accent);
+      border: 2px solid #fff;
+      cursor: nwse-resize;
+      touch-action: none;
+    }
+    .range-inline {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <a href="../index.html" class="back-link">← All Tools</a>
+        <div class="page-title">
+          <h1>Signature Pad &amp; PDF Stamper</h1>
+          <p>Draw a signature or strip white paper from a photo into a transparent PNG, then stamp onto any PDF.</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="status-pill" id="networkPill">
+          <span class="status-dot"></span>
+          <span id="networkText">Online • 100% Local</span>
+        </div>
+        <button class="btn" id="themeToggle" aria-label="Toggle color theme">☀ Light</button>
+      </div>
+    </header>
+
+    <!-- Step 1: Create Transparent Signature -->
+    <section class="panel">
+      <div class="panel-title">Step 1 — Create Your Transparent Signature</div>
+
+      <div class="tab-row">
+        <button type="button" class="tab-btn active" id="tabDrawBtn">✍️ Draw Signature</button>
+        <button type="button" class="tab-btn" id="tabPhotoBtn">📷 Photo of Paper Signature</button>
+      </div>
+
+      <!-- Mode A: Finger / Stylus Draw Pad -->
+      <div id="drawModeBox">
+        <div class="toolbar" style="margin-bottom: 10px;">
+          <div class="toolbar-group">
+            <span style="font-size: 0.8rem; color: var(--muted); font-weight: 600;">Ink:</span>
+            <div class="color-dots" id="inkColors">
+              <button type="button" class="color-dot active" data-color="#0f172a" style="background:#0f172a;" title="Black Ink"></button>
+              <button type="button" class="color-dot" data-color="#0b3d91" style="background:#0b3d91;" title="Royal Blue Ink"></button>
+              <button type="button" class="color-dot" data-color="#1d4ed8" style="background:#1d4ed8;" title="Bright Blue Ink"></button>
+            </div>
+            <label class="range-inline" style="margin-left: 8px;">
+              Width
+              <input type="range" id="penWidth" min="1.5" max="7" step="0.5" value="3" />
+            </label>
+          </div>
+          <div class="toolbar-group">
+            <button type="button" class="btn btn-sm" id="undoStrokeBtn" disabled>↶ Undo</button>
+            <button type="button" class="btn btn-danger btn-sm" id="clearPadBtn">Clear Pad</button>
+          </div>
+        </div>
+
+        <div class="pad-wrap">
+          <canvas id="drawCanvas"></canvas>
+          <div class="pad-guide"><span>Sign above line</span></div>
+        </div>
+      </div>
+
+      <!-- Mode B: Photo of Signature on Paper -> Transparent PNG -->
+      <div id="photoModeBox" class="hidden">
+        <div class="toolbar" style="margin-bottom: 12px;">
+          <div class="toolbar-group">
+            <button type="button" class="btn btn-sm" id="sigBrowseBtn">📁 Upload Photo</button>
+            <button type="button" class="btn btn-sm" id="sigCamBtn">📷 Take Photo</button>
+            <input type="file" id="sigFileInput" accept="image/*" class="hidden" />
+            <input type="file" id="sigCamInput" accept="image/*" capture="environment" class="hidden" />
+          </div>
+          <div class="toolbar-group">
+            <label class="range-inline">
+              Paper Removal
+              <input type="range" id="thresholdSlider" min="110" max="240" value="185" />
+              <strong id="thresholdVal">185</strong>
+            </label>
+            <select id="photoTint" style="width: auto; padding: 6px 10px; font-size: 0.82rem;">
+              <option value="original" selected>Keep Original Ink Color</option>
+              <option value="#0f172a">Convert Ink to Pure Black</option>
+              <option value="#0b3d91">Convert Ink to Blue Pen</option>
+            </select>
+          </div>
+        </div>
+        <p style="font-size: 0.82rem; color: var(--muted); margin-bottom: 8px;">
+          Tip: Photograph your signature on plain white paper under even lighting, then slide <strong>Paper Removal</strong> until the background disappears cleanly.
+        </p>
+      </div>
+
+      <!-- Transparent PNG Result & Quick Actions -->
+      <div style="margin-top: 14px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 8px;">
+          <span style="font-size: 0.78rem; font-weight: 700; text-transform: uppercase; color: var(--muted);">Transparent PNG Output</span>
+          <div class="toolbar-group">
+            <button type="button" class="btn btn-sm" id="saveSigLocalBtn" disabled>💾 Save for Later</button>
+            <button type="button" class="btn btn-sm hidden" id="forgetSigLocalBtn">🗑 Forget Saved</button>
+            <button type="button" class="btn btn-primary btn-sm" id="downloadSigPngBtn" disabled>⬇ Download Transparent PNG</button>
+          </div>
+        </div>
+        <p style="font-size: 0.78rem; color: var(--muted); margin-bottom: 8px;">
+          ⚠️ <strong>Office Notice:</strong> A stamped image is a visual signature only—not a cryptographic Digital Signature Certificate (DSC). Avoid clicking <em>Save for Later</em> on a shared computer.
+        </p>
+        <div class="checkerboard" id="sigPreviewBox">
+          <span id="sigEmptyHint" style="font-size: 0.84rem; color: #64748b; font-weight: 600;">Draw or upload a signature above to generate a transparent PNG</span>
+          <img id="sigPreviewImg" class="hidden" alt="Transparent Signature Preview" />
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 2: Stamp onto Any PDF -->
+    <section class="panel">
+      <div class="panel-title">Step 2 — Stamp Signature onto a PDF (Optional)</div>
+
+      <div class="drop-zone" id="pdfDropZone" style="padding: 24px 16px; margin-bottom: 14px;">
+        <div class="drop-zone-icon">📄</div>
+        <h2 id="pdfDropTitle">Drop your PDF here or click to open</h2>
+        <p id="pdfDropSubtitle">Place signatures on one or multiple pages • Lossless export via pdf-lib</p>
+        <input type="file" id="pdfFileInput" accept="application/pdf" class="hidden" />
+      </div>
+
+      <div id="pdfWorkspace" class="hidden">
+        <div class="toolbar" style="margin-bottom: 12px;">
+          <div class="toolbar-group">
+            <button type="button" class="btn btn-sm" id="prevPageBtn">← Prev</button>
+            <strong id="pageIndicator" style="font-size: 0.86rem;">Page 1 / 1</strong>
+            <button type="button" class="btn btn-sm" id="nextPageBtn">Next →</button>
+          </div>
+
+          <div class="toolbar-group">
+            <button type="button" class="btn btn-primary btn-sm" id="placeStampBtn">+ Place Signature on This Page</button>
+            <label class="range-inline hidden" id="stampSizeWrap">
+              Size
+              <input type="range" id="stampSizeSlider" min="8" max="60" value="24" />
+            </label>
+          </div>
+
+          <div class="toolbar-group">
+            <button type="button" class="btn btn-primary" id="exportSignedPdfBtn" disabled>⬇ Download Signed PDF</button>
+          </div>
+        </div>
+
+        <p id="stamperStatus" style="font-size: 0.82rem; color: var(--muted); margin-bottom: 10px;">
+          Drag the signature anywhere on the page, resize using the corner handle or Size slider, then download your signed PDF.
+        </p>
+
+        <div class="pdf-stage-wrap">
+          <div class="pdf-canvas-box" id="pdfCanvasBox">
+            <canvas id="pdfCanvas"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const LO = window.LocalOffice;
+      const SAVED_SIG_KEY = "localoffice_saved_sig_png";
+
+      LO.initTheme("themeToggle");
+      LO.initNetworkStatus("networkPill", "networkText");
+      LO.configurePdfWorker();
+
+      // Active transparent signature state
+      let sigDataUrl = null;
+      let sigAspect = 2.5; // width / height
+
+      // Drawing Pad state
+      let inkColor = "#0f172a";
+      let strokes = []; // Array of { color, width, points: [{x, y}] }
+      let currentStroke = null;
+      let isDrawing = false;
+
+      // Photo Stripper state
+      let rawPhotoBitmap = null;
+
+      // PDF Stamper state
+      let pdfMasterBytes = null;
+      let pdfFileName = "signed_document";
+      let pdfJsDoc = null;
+      let currentPageNum = 1;
+      let totalPages = 0;
+      let stamps = []; // { id, pageNum, nx, ny, nw, nh } (normalized 0..1 relative to rendered page)
+      let activeStampId = null;
+      let nextStampId = 1;
+
+      const els = {
+        tabDrawBtn: document.getElementById("tabDrawBtn"),
+        tabPhotoBtn: document.getElementById("tabPhotoBtn"),
+        drawModeBox: document.getElementById("drawModeBox"),
+        photoModeBox: document.getElementById("photoModeBox"),
+        inkColors: document.getElementById("inkColors"),
+        penWidth: document.getElementById("penWidth"),
+        undoStrokeBtn: document.getElementById("undoStrokeBtn"),
+        clearPadBtn: document.getElementById("clearPadBtn"),
+        drawCanvas: document.getElementById("drawCanvas"),
+
+        sigBrowseBtn: document.getElementById("sigBrowseBtn"),
+        sigCamBtn: document.getElementById("sigCamBtn"),
+        sigFileInput: document.getElementById("sigFileInput"),
+        sigCamInput: document.getElementById("sigCamInput"),
+        thresholdSlider: document.getElementById("thresholdSlider"),
+        thresholdVal: document.getElementById("thresholdVal"),
+        photoTint: document.getElementById("photoTint"),
+
+        saveSigLocalBtn: document.getElementById("saveSigLocalBtn"),
+        forgetSigLocalBtn: document.getElementById("forgetSigLocalBtn"),
+        downloadSigPngBtn: document.getElementById("downloadSigPngBtn"),
+        sigEmptyHint: document.getElementById("sigEmptyHint"),
+        sigPreviewImg: document.getElementById("sigPreviewImg"),
+
+        pdfDropZone: document.getElementById("pdfDropZone"),
+        pdfDropTitle: document.getElementById("pdfDropTitle"),
+        pdfDropSubtitle: document.getElementById("pdfDropSubtitle"),
+        pdfFileInput: document.getElementById("pdfFileInput"),
+        pdfWorkspace: document.getElementById("pdfWorkspace"),
+        prevPageBtn: document.getElementById("prevPageBtn"),
+        nextPageBtn: document.getElementById("nextPageBtn"),
+        pageIndicator: document.getElementById("pageIndicator"),
+        placeStampBtn: document.getElementById("placeStampBtn"),
+        stampSizeWrap: document.getElementById("stampSizeWrap"),
+        stampSizeSlider: document.getElementById("stampSizeSlider"),
+        exportSignedPdfBtn: document.getElementById("exportSignedPdfBtn"),
+        stamperStatus: document.getElementById("stamperStatus"),
+        pdfCanvasBox: document.getElementById("pdfCanvasBox"),
+        pdfCanvas: document.getElementById("pdfCanvas")
+      };
+
+      function triggerDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+      }
+
+      function hexToRgb(hex) {
+        const c = hex.replace("#", "");
+        return [
+          parseInt(c.slice(0, 2), 16),
+          parseInt(c.slice(2, 4), 16),
+          parseInt(c.slice(4, 6), 16)
+        ];
+      }
+
+      // ============================================================
+      // 1. Signature Preview & Auto-Trim Helper
+      // ============================================================
+      function trimCanvasToPng(sourceCanvas) {
+        const w = sourceCanvas.width;
+        const h = sourceCanvas.height;
+        const ctx = sourceCanvas.getContext("2d");
+        const data = ctx.getImageData(0, 0, w, h).data;
+
+        let minX = w, minY = h, maxX = -1, maxY = -1;
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const alpha = data[(y * w + x) * 4 + 3];
+            if (alpha > 10) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        if (maxX < minX || maxY < minY) return null;
+
+        const pad = 8;
+        const sx = Math.max(0, minX - pad);
+        const sy = Math.max(0, minY - pad);
+        const sw = Math.min(w - sx, maxX - minX + 1 + pad * 2);
+        const sh = Math.min(h - sy, maxY - minY + 1 + pad * 2);
+
+        const trimmed = document.createElement("canvas");
+        trimmed.width = sw;
+        trimmed.height = sh;
+        trimmed.getContext("2d").drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+        const url = trimmed.toDataURL("image/png");
+        const aspect = sw / sh;
+        trimmed.width = 0;
+        trimmed.height = 0;
+        return { url, aspect };
+      }
+
+      function setActiveSignature(url, aspect) {
+        sigDataUrl = url;
+        sigAspect = aspect || 2.5;
+        if (url) {
+          els.sigPreviewImg.src = url;
+          els.sigPreviewImg.classList.remove("hidden");
+          els.sigEmptyHint.classList.add("hidden");
+          els.downloadSigPngBtn.disabled = false;
+          els.saveSigLocalBtn.disabled = false;
+        } else {
+          els.sigPreviewImg.src = "";
+          els.sigPreviewImg.classList.add("hidden");
+          els.sigEmptyHint.classList.remove("hidden");
+          els.downloadSigPngBtn.disabled = true;
+          els.saveSigLocalBtn.disabled = true;
+        }
+      }
+
+      // Restore saved signature if user opted in earlier
+      (function restoreSavedSig() {
+        try {
+          const saved = localStorage.getItem(SAVED_SIG_KEY);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (parsed && parsed.url) {
+              setActiveSignature(parsed.url, parsed.aspect);
+              els.forgetSigLocalBtn.classList.remove("hidden");
+            }
+          }
+        } catch (_) {}
+      })();
+
+      els.saveSigLocalBtn.addEventListener("click", () => {
+        if (!sigDataUrl) return;
+        try {
+          localStorage.setItem(SAVED_SIG_KEY, JSON.stringify({ url: sigDataUrl, aspect: sigAspect }));
+          els.forgetSigLocalBtn.classList.remove("hidden");
+          els.saveSigLocalBtn.textContent = "✓ Saved Locally";
+          setTimeout(() => (els.saveSigLocalBtn.textContent = "💾 Save for Later"), 1600);
+        } catch (_) {
+          alert("Signature image is too large for quick localStorage save; you can still download the PNG.");
+        }
+      });
+
+      els.forgetSigLocalBtn.addEventListener("click", () => {
+        try { localStorage.removeItem(SAVED_SIG_KEY); } catch (_) {}
+        els.forgetSigLocalBtn.classList.add("hidden");
+      });
+
+      els.downloadSigPngBtn.addEventListener("click", async () => {
+        if (!sigDataUrl) return;
+        const res = await fetch(sigDataUrl);
+        const blob = await res.blob();
+        triggerDownload(blob, "signature_transparent.png");
+      });
+
+      // Tabs
+      els.tabDrawBtn.addEventListener("click", () => {
+        els.tabDrawBtn.classList.add("active");
+        els.tabPhotoBtn.classList.remove("active");
+        els.drawModeBox.classList.remove("hidden");
+        els.photoModeBox.classList.add("hidden");
+        resizeDrawCanvas();
+      });
+      els.tabPhotoBtn.addEventListener("click", () => {
+        els.tabPhotoBtn.classList.add("active");
+        els.tabDrawBtn.classList.remove("active");
+        els.photoModeBox.classList.remove("hidden");
+        els.drawModeBox.classList.add("hidden");
+      });
+
+      // ============================================================
+      // 2. Smooth Pointer-Event Signature Drawing Pad
+      // ============================================================
+      function resizeDrawCanvas() {
+        const rect = els.drawCanvas.parentElement.getBoundingClientRect();
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const targetW = Math.max(300, Math.round(rect.width * dpr));
+        const targetH = Math.max(180, Math.round(rect.height * dpr));
+        if (els.drawCanvas.width !== targetW || els.drawCanvas.height !== targetH) {
+          els.drawCanvas.width = targetW;
+          els.drawCanvas.height = targetH;
+          redrawPad();
+        }
+      }
+
+      function redrawPad() {
+        const ctx = els.drawCanvas.getContext("2d");
+        ctx.clearRect(0, 0, els.drawCanvas.width, els.drawCanvas.height);
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+
+        const w = els.drawCanvas.width;
+        const h = els.drawCanvas.height;
+
+        for (const stroke of strokes) {
+          if (stroke.points.length === 0) continue;
+          ctx.strokeStyle = stroke.color;
+          ctx.fillStyle = stroke.color;
+          ctx.lineWidth = stroke.width * (w / 600);
+
+          if (stroke.points.length === 1) {
+            ctx.beginPath();
+            ctx.arc(stroke.points[0].x * w, stroke.points[0].y * h, ctx.lineWidth / 2, 0, Math.PI * 2);
+            ctx.fill();
+            continue;
+          }
+
+          ctx.beginPath();
+          ctx.moveTo(stroke.points[0].x * w, stroke.points[0].y * h);
+          for (let i = 1; i < stroke.points.length - 1; i++) {
+            const p1 = stroke.points[i];
+            const p2 = stroke.points[i + 1];
+            const midX = ((p1.x + p2.x) / 2) * w;
+            const midY = ((p1.y + p2.y) / 2) * h;
+            ctx.quadraticCurveTo(p1.x * w, p1.y * h, midX, midY);
+          }
+          const last = stroke.points[stroke.points.length - 1];
+          ctx.lineTo(last.x * w, last.y * h);
+          ctx.stroke();
+        }
+
+        els.undoStrokeBtn.disabled = strokes.length === 0;
+      }
+
+      function exportPadToSignature() {
+        const result = trimCanvasToPng(els.drawCanvas);
+        if (result) setActiveSignature(result.url, result.aspect);
+        else setActiveSignature(null, 2.5);
+      }
+
+      function getNormPoint(e) {
+        const rect = els.drawCanvas.getBoundingClientRect();
+        return {
+          x: (e.clientX - rect.left) / rect.width,
+          y: (e.clientY - rect.top) / rect.height
+        };
+      }
+
+      els.drawCanvas.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        els.drawCanvas.setPointerCapture(e.pointerId);
+        isDrawing = true;
+        currentStroke = {
+          color: inkColor,
+          width: parseFloat(els.penWidth.value),
+          points: [getNormPoint(e)]
+        };
+        strokes.push(currentStroke);
+        redrawPad();
+      });
+
+      els.drawCanvas.addEventListener("pointermove", (e) => {
+        if (!isDrawing || !currentStroke) return;
+        e.preventDefault();
+        currentStroke.points.push(getNormPoint(e));
+        redrawPad();
+      });
+
+      function finishStroke() {
+        if (!isDrawing) return;
+        isDrawing = false;
+        currentStroke = null;
+        exportPadToSignature();
+      }
+      els.drawCanvas.addEventListener("pointerup", finishStroke);
+      els.drawCanvas.addEventListener("pointercancel", finishStroke);
+
+      els.inkColors.addEventListener("click", (e) => {
+        const dot = e.target.closest(".color-dot");
+        if (!dot) return;
+        els.inkColors.querySelectorAll(".color-dot").forEach((d) => d.classList.remove("active"));
+        dot.classList.add("active");
+        inkColor = dot.dataset.color;
+      });
+
+      els.undoStrokeBtn.addEventListener("click", () => {
+        strokes.pop();
+        redrawPad();
+        exportPadToSignature();
+      });
+
+      els.clearPadBtn.addEventListener("click", () => {
+        strokes = [];
+        redrawPad();
+        setActiveSignature(null, 2.5);
+      });
+
+      window.addEventListener("resize", resizeDrawCanvas);
+      resizeDrawCanvas();
+
+      // ============================================================
+      // 3. Paper Photo -> Transparent Signature Stripper
+      // ============================================================
+      function processPhotoSignature() {
+        if (!rawPhotoBitmap) return;
+        const maxDim = 1200;
+        const scale = Math.min(1, maxDim / Math.max(rawPhotoBitmap.width, rawPhotoBitmap.height));
+        const w = Math.max(1, Math.round(rawPhotoBitmap.width * scale));
+        const h = Math.max(1, Math.round(rawPhotoBitmap.height * scale));
+
+        const c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext("2d");
+        ctx.drawImage(rawPhotoBitmap, 0, 0, w, h);
+
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const d = imgData.data;
+        const thresh = parseInt(els.thresholdSlider.value, 10);
+        const feather = 28; // Soft anti-aliased edge transition
+        const tintVal = els.photoTint.value;
+        const tintRgb = tintVal !== "original" ? hexToRgb(tintVal) : null;
+
+        for (let i = 0; i < d.length; i += 4) {
+          const r = d[i], g = d[i + 1], b = d[i + 2];
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+
+          if (lum >= thresh) {
+            d[i + 3] = 0; // Transparent background
+          } else {
+            // Smooth alpha ramp for crisp non-jagged strokes
+            const alphaFactor = Math.min(1, (thresh - lum) / feather);
+            d[i + 3] = Math.round(alphaFactor * 255);
+            if (tintRgb) {
+              d[i] = tintRgb[0];
+              d[i + 1] = tintRgb[1];
+              d[i + 2] = tintRgb[2];
+            } else {
+              // Slightly deepen original ink so it reads crisply on PDFs
+              d[i] = Math.round(r * 0.85);
+              d[i + 1] = Math.round(g * 0.85);
+              d[i + 2] = Math.round(b * 0.85);
+            }
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+
+        const result = trimCanvasToPng(c);
+        c.width = 0;
+        c.height = 0;
+        if (result) setActiveSignature(result.url, result.aspect);
+      }
+
+      async function handleSigPhoto(file) {
+        if (!file || !file.type.startsWith("image/")) return;
+        if (rawPhotoBitmap) rawPhotoBitmap.close();
+        try {
+          rawPhotoBitmap = await createImageBitmap(file);
+          processPhotoSignature();
+        } catch (err) {
+          alert(`Could not read signature photo: ${err.message}`);
+        }
+      }
+
+      els.sigBrowseBtn.addEventListener("click", () => els.sigFileInput.click());
+      els.sigCamBtn.addEventListener("click", () => els.sigCamInput.click());
+      els.sigFileInput.addEventListener("change", (e) => {
+        if (e.target.files[0]) handleSigPhoto(e.target.files[0]);
+        els.sigFileInput.value = "";
+      });
+      els.sigCamInput.addEventListener("change", (e) => {
+        if (e.target.files[0]) handleSigPhoto(e.target.files[0]);
+        els.sigCamInput.value = "";
+      });
+      els.thresholdSlider.addEventListener("input", () => {
+        els.thresholdVal.textContent = els.thresholdSlider.value;
+        processPhotoSignature();
+      });
+      els.photoTint.addEventListener("change", processPhotoSignature);
+
+      // ============================================================
+      // 4. Visual PDF Renderer & Interactive Stamp Placement
+      // ============================================================
+      els.pdfDropZone.addEventListener("click", () => els.pdfFileInput.click());
+      els.pdfDropZone.addEventListener("dragover", (e) => { e.preventDefault(); els.pdfDropZone.classList.add("dragover"); });
+      els.pdfDropZone.addEventListener("dragleave", () => els.pdfDropZone.classList.remove("dragover"));
+      els.pdfDropZone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        els.pdfDropZone.classList.remove("dragover");
+        if (e.dataTransfer.files[0]) loadPdfForStamping(e.dataTransfer.files[0]);
+      });
+      els.pdfFileInput.addEventListener("change", (e) => {
+        if (e.target.files[0]) loadPdfForStamping(e.target.files[0]);
+        els.pdfFileInput.value = "";
+      });
+
+      async function loadPdfForStamping(file) {
+        if (typeof window.pdfjsLib === "undefined" || typeof window.PDFLib === "undefined") {
+          alert("PDF libraries failed to load. Connect once to cache them offline.");
+          return;
+        }
+        if (pdfJsDoc) {
+          try { await pdfJsDoc.destroy(); } catch (_) {}
+          pdfJsDoc = null;
+        }
+
+        try {
+          const buf = await file.arrayBuffer();
+          pdfMasterBytes = new Uint8Array(buf);
+          pdfFileName = file.name.replace(/\.pdf$/i, "");
+
+          // Validate pdf-lib compatibility upfront
+          const check = await window.PDFLib.PDFDocument.load(pdfMasterBytes, { ignoreEncryption: false });
+          if (check.isEncrypted) {
+            alert("This PDF is password-protected and cannot be stamped directly.");
+            return;
+          }
+
+          // Pass .slice() copy to pdf.js so worker transfer never detaches pdfMasterBytes
+          pdfJsDoc = await window.pdfjsLib.getDocument({ data: pdfMasterBytes.slice() }).promise;
+          totalPages = pdfJsDoc.numPages;
+          currentPageNum = 1;
+          stamps = [];
+          activeStampId = null;
+
+          els.pdfDropTitle.textContent = file.name;
+          els.pdfDropSubtitle.textContent = `${totalPages} page(s) • ${LO.formatBytes(file.size)} — Click to load another PDF`;
+          els.pdfWorkspace.classList.remove("hidden");
+
+          await renderCurrentPdfPage();
+        } catch (err) {
+          console.error(err);
+          alert(`Could not open PDF: ${err.message}`);
+        }
+      }
+
+      async function renderCurrentPdfPage() {
+        if (!pdfJsDoc) return;
+        const page = await pdfJsDoc.getPage(currentPageNum);
+        const vp1 = page.getViewport({ scale: 1.0 });
+        const maxDisplayW = Math.min(760, Math.max(300, els.pdfCanvasBox.parentElement.clientWidth - 36));
+        const renderScale = (maxDisplayW / vp1.width) * Math.min(2, window.devicePixelRatio || 1);
+        const vp = page.getViewport({ scale: renderScale });
+
+        els.pdfCanvas.width = Math.ceil(vp.width);
+        els.pdfCanvas.height = Math.ceil(vp.height);
+        els.pdfCanvas.style.width = `${Math.round(maxDisplayW)}px`;
+        els.pdfCanvas.style.height = `${Math.round((vp1.height / vp1.width) * maxDisplayW)}px`;
+
+        const ctx = els.pdfCanvas.getContext("2d", { alpha: false });
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, els.pdfCanvas.width, els.pdfCanvas.height);
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+
+        els.pageIndicator.textContent = `Page ${currentPageNum} / ${totalPages}`;
+        els.prevPageBtn.disabled = currentPageNum <= 1;
+        els.nextPageBtn.disabled = currentPageNum >= totalPages;
+
+        renderStampOverlays();
+      }
+
+      function renderStampOverlays() {
+        els.pdfCanvasBox.querySelectorAll(".stamp-overlay").forEach((el) => el.remove());
+        const pageStamps = stamps.filter((s) => s.pageNum === currentPageNum);
+
+        pageStamps.forEach((stamp) => {
+          const el = document.createElement("div");
+          el.className = `stamp-overlay ${stamp.id === activeStampId ? "active" : ""}`;
+          el.style.left = `${stamp.nx * 100}%`;
+          el.style.top = `${stamp.ny * 100}%`;
+          el.style.width = `${stamp.nw * 100}%`;
+          el.style.height = `${stamp.nh * 100}%`;
+
+          el.innerHTML = `
+            <img src="${stamp.imgUrl}" alt="Signature Stamp" />
+            <button type="button" class="stamp-del" title="Remove signature">✕</button>
+            <div class="stamp-resize" title="Drag to resize"></div>
+          `;
+
+          // Delete stamp
+          el.querySelector(".stamp-del").addEventListener("pointerdown", (e) => e.stopPropagation());
+          el.querySelector(".stamp-del").addEventListener("click", (e) => {
+            e.stopPropagation();
+            stamps = stamps.filter((s) => s.id !== stamp.id);
+            if (activeStampId === stamp.id) activeStampId = null;
+            renderStampOverlays();
+          });
+
+          // Drag stamp smoothly via Pointer Events (works on mouse + Android touch)
+          el.addEventListener("pointerdown", (e) => {
+            if (e.target.classList.contains("stamp-resize") || e.target.classList.contains("stamp-del")) return;
+            e.preventDefault();
+            activeStampId = stamp.id;
+            syncStampSizeControl();
+            els.pdfCanvasBox.querySelectorAll(".stamp-overlay").forEach((o) => o.classList.remove("active"));
+            el.classList.add("active");
+
+            const boxRect = els.pdfCanvasBox.getBoundingClientRect();
+            const startX = e.clientX;
+            const startY = e.clientY;
+            const origNx = stamp.nx;
+            const origNy = stamp.ny;
+            el.setPointerCapture(e.pointerId);
+
+            function onMove(ev) {
+              const dx = (ev.clientX - startX) / boxRect.width;
+              const dy = (ev.clientY - startY) / boxRect.height;
+              stamp.nx = Math.min(1 - stamp.nw, Math.max(0, origNx + dx));
+              stamp.ny = Math.min(1 - stamp.nh, Math.max(0, origNy + dy));
+              el.style.left = `${stamp.nx * 100}%`;
+              el.style.top = `${stamp.ny * 100}%`;
+            }
+            function onUp() {
+              el.removeEventListener("pointermove", onMove);
+              el.removeEventListener("pointerup", onUp);
+              el.removeEventListener("pointercancel", onUp);
+            }
+            el.addEventListener("pointermove", onMove);
+            el.addEventListener("pointerup", onUp);
+            el.addEventListener("pointercancel", onUp);
+          });
+
+          // Corner resize handle (aspect-ratio locked)
+          const resizeHandle = el.querySelector(".stamp-resize");
+          resizeHandle.addEventListener("pointerdown", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            activeStampId = stamp.id;
+            const boxRect = els.pdfCanvasBox.getBoundingClientRect();
+            const pageAspect = boxRect.width / boxRect.height;
+            const startX = e.clientX;
+            const origNw = stamp.nw;
+            resizeHandle.setPointerCapture(e.pointerId);
+
+            function onMove(ev) {
+              const dx = (ev.clientX - startX) / boxRect.width;
+              const newNw = Math.min(0.85, Math.max(0.06, origNw + dx));
+              const newNh = (newNw * pageAspect) / stamp.aspect;
+              if (stamp.nx + newNw <= 1 && stamp.ny + newNh <= 1) {
+                stamp.nw = newNw;
+                stamp.nh = newNh;
+                el.style.width = `${stamp.nw * 100}%`;
+                el.style.height = `${stamp.nh * 100}%`;
+                syncStampSizeControl();
+              }
+            }
+            function onUp() {
+              resizeHandle.removeEventListener("pointermove", onMove);
+              resizeHandle.removeEventListener("pointerup", onUp);
+              resizeHandle.removeEventListener("pointercancel", onUp);
+            }
+            resizeHandle.addEventListener("pointermove", onMove);
+            resizeHandle.addEventListener("pointerup", onUp);
+            resizeHandle.addEventListener("pointercancel", onUp);
+          });
+
+          els.pdfCanvasBox.appendChild(el);
+        });
+
+        syncStampSizeControl();
+        els.exportSignedPdfBtn.disabled = stamps.length === 0;
+        els.stamperStatus.textContent = stamps.length > 0
+          ? `${stamps.length} signature stamp(s) placed across document. Drag to position or download signed PDF.`
+          : "Click '+ Place Signature on This Page' to add your signature to the PDF.";
+      }
+
+      function syncStampSizeControl() {
+        const active = stamps.find((s) => s.id === activeStampId && s.pageNum === currentPageNum);
+        els.stampSizeWrap.classList.toggle("hidden", !active);
+        if (active) {
+          els.stampSizeSlider.value = String(Math.round(active.nw * 100));
+        }
+      }
+
+      els.stampSizeSlider.addEventListener("input", () => {
+        const active = stamps.find((s) => s.id === activeStampId && s.pageNum === currentPageNum);
+        if (!active) return;
+        const boxRect = els.pdfCanvasBox.getBoundingClientRect();
+        const pageAspect = boxRect.width / boxRect.height;
+        const reqNw = parseInt(els.stampSizeSlider.value, 10) / 100;
+        // Clamp width proportionally against BOTH right & bottom page edges so signature never squashes
+        const maxNwByRight = 1 - active.nx;
+        const maxNwByBottom = ((1 - active.ny) * active.aspect) / pageAspect;
+        const clampedNw = Math.max(0.06, Math.min(reqNw, maxNwByRight, maxNwByBottom));
+        active.nw = clampedNw;
+        active.nh = (clampedNw * pageAspect) / active.aspect;
+        renderStampOverlays();
+      });
+
+      els.placeStampBtn.addEventListener("click", () => {
+        if (!sigDataUrl) {
+          alert("Please draw or upload a signature in Step 1 first.");
+          return;
+        }
+        const boxRect = els.pdfCanvasBox.getBoundingClientRect();
+        const pageAspect = boxRect.width / boxRect.height;
+        const nw = 0.24;
+        const nh = (nw * pageAspect) / sigAspect;
+
+        const newStamp = {
+          id: nextStampId++,
+          pageNum: currentPageNum,
+          imgUrl: sigDataUrl,
+          aspect: sigAspect,
+          nx: 0.62,
+          ny: Math.max(0.05, 0.80 - nh),
+          nw,
+          nh
+        };
+        stamps.push(newStamp);
+        activeStampId = newStamp.id;
+        renderStampOverlays();
+      });
+
+      els.prevPageBtn.addEventListener("click", () => {
+        if (currentPageNum > 1) {
+          currentPageNum--;
+          renderCurrentPdfPage();
+        }
+      });
+      els.nextPageBtn.addEventListener("click", () => {
+        if (currentPageNum < totalPages) {
+          currentPageNum++;
+          renderCurrentPdfPage();
+        }
+      });
+
+      // ============================================================
+      // 5. Lossless PDF Stamp Export (Handles 0° / 90° / 180° / 270° Page Rotations)
+      // ============================================================
+      els.exportSignedPdfBtn.addEventListener("click", async () => {
+        if (!pdfMasterBytes || stamps.length === 0) return;
+        els.exportSignedPdfBtn.disabled = true;
+
+        try {
+          const { PDFDocument, degrees } = window.PDFLib;
+          const pdfDoc = await PDFDocument.load(pdfMasterBytes);
+          const embeddedCache = new Map();
+
+          for (const stamp of stamps) {
+            let embedded = embeddedCache.get(stamp.imgUrl);
+            if (!embedded) {
+              const pngBytes = new Uint8Array(await (await fetch(stamp.imgUrl)).arrayBuffer());
+              embedded = await pdfDoc.embedPng(pngBytes);
+              embeddedCache.set(stamp.imgUrl, embedded);
+            }
+
+            const page = pdfDoc.getPage(stamp.pageNum - 1);
+            const { width: rawW, height: rawH } = page.getSize();
+            const rot = ((page.getRotation().angle || 0) % 360 + 360) % 360;
+
+            let drawOpts;
+            if (rot === 0) {
+              const w = stamp.nw * rawW;
+              const h = stamp.nh * rawH;
+              const x = stamp.nx * rawW;
+              const y = rawH - (stamp.ny * rawH) - h;
+              drawOpts = { x, y, width: w, height: h };
+            } else if (rot === 90) {
+              // Visual width = rawH, visual height = rawW
+              const w = stamp.nw * rawH;
+              const h = stamp.nh * rawW;
+              const vx = stamp.nx * rawH;
+              const vy = stamp.ny * rawW;
+              drawOpts = { x: vy + h, y: vx, width: w, height: h, rotate: degrees(90) };
+            } else if (rot === 180) {
+              const w = stamp.nw * rawW;
+              const h = stamp.nh * rawH;
+              const vx = stamp.nx * rawW;
+              const vy = stamp.ny * rawH;
+              drawOpts = { x: rawW - vx, y: vy + h, width: w, height: h, rotate: degrees(180) };
+            } else {
+              // rot === 270
+              const w = stamp.nw * rawH;
+              const h = stamp.nh * rawW;
+              const vx = stamp.nx * rawH;
+              const vy = stamp.ny * rawW;
+              drawOpts = { x: rawW - vy - h, y: rawH - vx, width: w, height: h, rotate: degrees(270) };
+            }
+
+            page.drawImage(embedded, drawOpts);
+          }
+
+          const outBytes = await pdfDoc.save({ useObjectStreams: true });
+          const outBlob = new Blob([outBytes], { type: "application/pdf" });
+          const outName = `${pdfFileName}_signed.pdf`;
+          triggerDownload(outBlob, outName);
+          els.stamperStatus.textContent = `Downloaded "${outName}" (${LO.formatBytes(outBlob.size)}) — 100% lossless.`;
+        } catch (err) {
+          console.error(err);
+          alert(`Failed to export signed PDF: ${err.message}`);
+        } finally {
+          els.exportSignedPdfBtn.disabled = stamps.length === 0;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

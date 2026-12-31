@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>PDF Watermark, Stamps &amp; Page Numbers — LocalOffice</title>
+
+  <link rel="stylesheet" href="../shared/styles.css" />
+  <script src="../shared/utils.js"></script>
+
+  <!-- UMD builds: cached offline by Service Worker & work directly via file:// -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+
+  <style>
+    .preset-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-bottom: 12px;
+    }
+    .preset-btn {
+      padding: 6px 11px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .preset-btn:hover,
+    .preset-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 6px;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    .checkbox-row input {
+      width: 17px;
+      height: 17px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .preview-stage {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      justify-content: center;
+      overflow: auto;
+    }
+    #previewCanvas {
+      max-width: 100%;
+      max-height: 540px;
+      height: auto;
+      background: #ffffff;
+      border-radius: 4px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <a href="../index.html" class="back-link">← All Tools</a>
+        <div class="page-title">
+          <h1>PDF Watermark &amp; Page Numbers</h1>
+          <p>Add diagonal stamps (Copy, Self-Attested), headers, footers &amp; page numbers losslessly—text stays selectable.</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="status-pill" id="networkPill">
+          <span class="status-dot"></span>
+          <span id="networkText">Online • 100% Local</span>
+        </div>
+        <button class="btn" id="themeToggle" aria-label="Toggle color theme">☀ Light</button>
+      </div>
+    </header>
+
+    <!-- Upload Area -->
+    <div class="drop-zone" id="dropZone">
+      <div class="drop-zone-icon">🏷️</div>
+      <h2 id="dropTitle">Drop your PDF here or click to browse</h2>
+      <p id="dropSubtitle">Lossless vector stamping via pdf-lib • Selectable text preserved • Zero uploads</p>
+      <input type="file" id="fileInput" accept="application/pdf" class="hidden" />
+    </div>
+
+    <!-- Watermark & Stamp Controls -->
+    <section class="panel">
+      <div class="panel-title">1. Diagonal Watermark / Office Stamp</div>
+      <div class="preset-row" id="stampPresets">
+        <button type="button" class="preset-btn active" data-text="">None</button>
+        <button type="button" class="preset-btn" data-text="COPY">COPY</button>
+        <button type="button" class="preset-btn" data-text="SELF-ATTESTED">SELF-ATTESTED</button>
+        <button type="button" class="preset-btn" data-text="CONFIDENTIAL">CONFIDENTIAL</button>
+        <button type="button" class="preset-btn" data-text="DRAFT">DRAFT</button>
+        <button type="button" class="preset-btn" data-text="ORIGINAL">ORIGINAL</button>
+      </div>
+
+      <div class="controls-grid">
+        <div class="control-group">
+          <label for="wmText">Watermark Text (English / Numbers)</label>
+          <input type="text" id="wmText" placeholder="e.g., SELF-ATTESTED or OFFICE COPY" />
+          <span class="control-hint">Leave blank to disable diagonal watermark.</span>
+        </div>
+
+        <div class="control-group">
+          <label for="wmColor">Stamp Color</label>
+          <select id="wmColor">
+            <option value="gray" selected>Neutral Gray</option>
+            <option value="red">Office Red</option>
+            <option value="blue">Official Blue</option>
+            <option value="black">Dark Black</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="wmOpacity">Opacity (<span id="wmOpacityVal">25</span>%)</label>
+          <input type="range" id="wmOpacity" min="8" max="75" value="25" />
+          <span class="control-hint">20–30% keeps underlying text easy to read.</span>
+        </div>
+
+        <div class="control-group">
+          <label for="wmSize">Font Size (pt)</label>
+          <input type="number" id="wmSize" min="18" max="120" value="52" />
+        </div>
+      </div>
+    </section>
+
+    <!-- Page Numbers, Header & Footer -->
+    <section class="panel">
+      <div class="panel-title">2. Page Numbers, Header &amp; Footer</div>
+      <div class="controls-grid">
+        <div class="control-group">
+          <label for="pageNumFormat">Page Number Format</label>
+          <select id="pageNumFormat">
+            <option value="none">Off (No Page Numbers)</option>
+            <option value="page-x-of-n" selected>Page 1 of N</option>
+            <option value="x-slash-n">1 / N</option>
+            <option value="x-only">1, 2, 3...</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="pageNumPos">Page Number Position</label>
+          <select id="pageNumPos">
+            <option value="bottom-center" selected>Bottom Center</option>
+            <option value="bottom-right">Bottom Right</option>
+            <option value="bottom-left">Bottom Left</option>
+            <option value="top-right">Top Right</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="headerText">Header Text (Top Center)</label>
+          <input type="text" id="headerText" placeholder="Optional e.g., Memo No. 8429" />
+        </div>
+
+        <div class="control-group">
+          <label for="footerText">Footer Text (Bottom Left/Center)</label>
+          <input type="text" id="footerText" placeholder="Optional e.g., Internal Use Only" />
+        </div>
+
+        <div class="control-group">
+          <label for="pageRangeInput">Apply to Pages (Optional)</label>
+          <input type="text" id="pageRangeInput" placeholder="All pages (or e.g., 2-40)" />
+          <label class="checkbox-row">
+            <input type="checkbox" id="skipFirstCheck" />
+            Skip Page 1 (Cover Page)
+          </label>
+        </div>
+
+        <div class="control-group">
+          <label for="marginFontSize">Header / Number Size (pt)</label>
+          <input type="number" id="marginFontSize" min="8" max="20" value="10" />
+          <span class="control-hint">10 pt is standard for printed office circulars.</span>
+        </div>
+      </div>
+
+      <div class="toolbar" style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border);">
+        <div class="toolbar-group" id="previewNav" style="visibility: hidden;">
+          <button type="button" class="btn btn-sm" id="prevPageBtn">← Prev</button>
+          <strong id="pageIndicator" style="font-size: 0.85rem;">Page 1 / 1</strong>
+          <button type="button" class="btn btn-sm" id="nextPageBtn">Next →</button>
+        </div>
+
+        <div class="toolbar-group">
+          <button type="button" class="btn" id="sendCompressBtn" disabled>🗜️ Stamp &amp; Send to Compressor</button>
+          <button type="button" class="btn btn-primary" id="exportBtn" disabled>⬇ Download Stamped PDF</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Preview -->
+    <section class="panel hidden" id="previewPanel">
+      <div class="panel-title">Live Page Preview</div>
+      <div class="preview-stage">
+        <canvas id="previewCanvas"></canvas>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const LO = window.LocalOffice;
+      LO.initTheme("themeToggle");
+      LO.initNetworkStatus("networkPill", "networkText");
+      LO.configurePdfWorker();
+
+      const COLORS = {
+        gray:  { css: "rgb(100, 116, 139)", rgb: [0.39, 0.45, 0.55] },
+        red:   { css: "rgb(220, 38, 38)",   rgb: [0.86, 0.15, 0.15] },
+        blue:  { css: "rgb(29, 78, 216)",   rgb: [0.11, 0.31, 0.85] },
+        black: { css: "rgb(15, 23, 42)",    rgb: [0.06, 0.09, 0.16] }
+      };
+
+      let pdfMasterBytes = null;
+      let pdfJsDoc = null;
+      let baseName = "document";
+      let totalPages = 0;
+      let currentPage = 1;
+      let basePageCanvas = document.createElement("canvas");
+      let busy = false;
+
+      const els = {
+        dropZone: document.getElementById("dropZone"),
+        fileInput: document.getElementById("fileInput"),
+        dropTitle: document.getElementById("dropTitle"),
+        dropSubtitle: document.getElementById("dropSubtitle"),
+        stampPresets: document.getElementById("stampPresets"),
+        wmText: document.getElementById("wmText"),
+        wmColor: document.getElementById("wmColor"),
+        wmOpacity: document.getElementById("wmOpacity"),
+        wmOpacityVal: document.getElementById("wmOpacityVal"),
+        wmSize: document.getElementById("wmSize"),
+        pageNumFormat: document.getElementById("pageNumFormat"),
+        pageNumPos: document.getElementById("pageNumPos"),
+        headerText: document.getElementById("headerText"),
+        footerText: document.getElementById("footerText"),
+        pageRangeInput: document.getElementById("pageRangeInput"),
+        skipFirstCheck: document.getElementById("skipFirstCheck"),
+        marginFontSize: document.getElementById("marginFontSize"),
+        previewNav: document.getElementById("previewNav"),
+        prevPageBtn: document.getElementById("prevPageBtn"),
+        nextPageBtn: document.getElementById("nextPageBtn"),
+        pageIndicator: document.getElementById("pageIndicator"),
+        sendCompressBtn: document.getElementById("sendCompressBtn"),
+        exportBtn: document.getElementById("exportBtn"),
+        previewPanel: document.getElementById("previewPanel"),
+        previewCanvas: document.getElementById("previewCanvas")
+      };
+
+      // Standard PDF Helvetica only supports WinAnsi (0x20–0xFF); strip unsupported chars safely
+      function sanitizeWinAnsi(str) {
+        return String(str || "").replace(/[^\x20-\x7E\xA0-\xFF]/g, "").trim();
+      }
+
+      function getTargetPageSet() {
+        const rangeStr = els.pageRangeInput.value.trim();
+        let targetSet;
+        if (rangeStr) {
+          targetSet = LO.parsePageRange(rangeStr, totalPages).pages;
+        } else {
+          targetSet = new Set();
+          for (let i = 1; i <= totalPages; i++) targetSet.add(i);
+        }
+        if (els.skipFirstCheck.checked) targetSet.delete(1);
+        return targetSet;
+      }
+
+      function formatPageNum(pageNum, total) {
+        const fmt = els.pageNumFormat.value;
+        if (fmt === "page-x-of-n") return `Page ${pageNum} of ${total}`;
+        if (fmt === "x-slash-n")   return `${pageNum} / ${total}`;
+        if (fmt === "x-only")      return `${pageNum}`;
+        return "";
+      }
+
+      // Preset buttons
+      els.stampPresets.addEventListener("click", (e) => {
+        const btn = e.target.closest(".preset-btn");
+        if (!btn) return;
+        els.stampPresets.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        els.wmText.value = btn.dataset.text;
+        drawLivePreview();
+      });
+
+      els.wmOpacity.addEventListener("input", () => {
+        els.wmOpacityVal.textContent = els.wmOpacity.value;
+        drawLivePreview();
+      });
+
+      [els.wmText, els.wmColor, els.wmSize, els.pageNumFormat, els.pageNumPos,
+       els.headerText, els.footerText, els.pageRangeInput, els.skipFirstCheck, els.marginFontSize]
+        .forEach((el) => el.addEventListener("input", drawLivePreview));
+
+      // --- 1. Load PDF ---
+      els.dropZone.addEventListener("click", () => els.fileInput.click());
+      els.dropZone.addEventListener("dragover", (e) => { e.preventDefault(); els.dropZone.classList.add("dragover"); });
+      els.dropZone.addEventListener("dragleave", () => els.dropZone.classList.remove("dragover"));
+      els.dropZone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        els.dropZone.classList.remove("dragover");
+        if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+      });
+      els.fileInput.addEventListener("change", (e) => {
+        if (e.target.files[0]) handleFile(e.target.files[0]);
+        els.fileInput.value = "";
+      });
+
+      async function handleFile(file) {
+        if (!(file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf"))) {
+          LO.showToast("Please select a PDF file.");
+          return;
+        }
+        if (typeof window.pdfjsLib === "undefined" || typeof window.PDFLib === "undefined") {
+          LO.showToast("PDF libraries not cached yet. Connect once while online, then reload.");
+          return;
+        }
+        if (pdfJsDoc) {
+          try { await pdfJsDoc.destroy(); } catch (_) {}
+          pdfJsDoc = null;
+        }
+
+        try {
+          const buf = await file.arrayBuffer();
+          pdfMasterBytes = new Uint8Array(buf);
+          baseName = file.name.replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]/g, "_");
+
+          const check = await window.PDFLib.PDFDocument.load(pdfMasterBytes, { ignoreEncryption: false });
+          if (check.isEncrypted) {
+            LO.showToast("This PDF is password-protected. Unlock it first.");
+            return;
+          }
+
+          pdfJsDoc = await window.pdfjsLib.getDocument({ data: pdfMasterBytes.slice() }).promise;
+          totalPages = pdfJsDoc.numPages;
+          currentPage = 1;
+
+          els.dropTitle.textContent = file.name;
+          els.dropSubtitle.textContent = `${totalPages} page(s) • ${LO.formatBytes(file.size)} — Click to load another PDF`;
+          els.previewPanel.classList.remove("hidden");
+          els.previewNav.style.visibility = "visible";
+          els.exportBtn.disabled = false;
+          els.sendCompressBtn.disabled = false;
+
+          await renderBasePage();
+        } catch (err) {
+          console.error(err);
+          LO.showToast(`Could not open PDF: ${err.message}`);
+        }
+      }
+
+      async function renderBasePage() {
+        if (!pdfJsDoc) return;
+        const page = await pdfJsDoc.getPage(currentPage);
+        const vp1 = page.getViewport({ scale: 1.0 });
+        const scale = Math.min(1.8, 720 / vp1.width);
+        const vp = page.getViewport({ scale });
+
+        basePageCanvas.width = Math.ceil(vp.width);
+        basePageCanvas.height = Math.ceil(vp.height);
+        basePageCanvas.dataset.scale = String(scale);
+
+        const ctx = basePageCanvas.getContext("2d", { alpha: false });
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, basePageCanvas.width, basePageCanvas.height);
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+
+        els.pageIndicator.textContent = `Page ${currentPage} / ${totalPages}`;
+        els.prevPageBtn.disabled = currentPage <= 1;
+        els.nextPageBtn.disabled = currentPage >= totalPages;
+
+        drawLivePreview();
+      }
+
+      function drawLivePreview() {
+        if (!pdfJsDoc || basePageCanvas.width === 0) return;
+        const canvas = els.previewCanvas;
+        canvas.width = basePageCanvas.width;
+        canvas.height = basePageCanvas.height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(basePageCanvas, 0, 0);
+
+        const targets = getTargetPageSet();
+        if (!targets.has(currentPage)) return;
+
+        const scale = parseFloat(basePageCanvas.dataset.scale || "1");
+        const w = canvas.width;
+        const h = canvas.height;
+        const colorCfg = COLORS[els.wmColor.value] || COLORS.gray;
+
+        // 1. Diagonal Watermark
+        const wm = sanitizeWinAnsi(els.wmText.value);
+        if (wm) {
+          const fontSize = (parseInt(els.wmSize.value, 10) || 52) * scale;
+          const opacity = (parseInt(els.wmOpacity.value, 10) || 25) / 100;
+          ctx.save();
+          ctx.translate(w / 2, h / 2);
+          ctx.rotate(-Math.PI / 4);
+          ctx.globalAlpha = opacity;
+          ctx.fillStyle = colorCfg.css;
+          ctx.font = `700 ${fontSize}px Helvetica, Arial, sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(wm, 0, 0);
+          ctx.restore();
+        }
+
+        // 2. Header, Footer & Page Number
+        const mFont = (parseInt(els.marginFontSize.value, 10) || 10) * scale;
+        const padX = 28 * scale;
+        const padY = 22 * scale;
+        ctx.save();
+        ctx.fillStyle = "rgb(51, 65, 85)";
+        ctx.font = `600 ${mFont}px Helvetica, Arial, sans-serif`;
+
+        const hdr = sanitizeWinAnsi(els.headerText.value);
+        if (hdr) {
+          ctx.textAlign = "center";
+          ctx.textBaseline = "top";
+          ctx.fillText(hdr, w / 2, padY);
+        }
+
+        const ftr = sanitizeWinAnsi(els.footerText.value);
+        const pNum = formatPageNum(currentPage, totalPages);
+        const pos = els.pageNumPos.value;
+
+        if (ftr) {
+          ctx.textAlign = pos === "bottom-center" ? "left" : "center";
+          ctx.textBaseline = "bottom";
+          ctx.fillText(ftr, pos === "bottom-center" ? padX : w / 2, h - padY);
+        }
+
+        if (pNum) {
+          ctx.textBaseline = pos.startsWith("top") ? "top" : "bottom";
+          const y = pos.startsWith("top") ? padY : h - padY;
+          if (pos.endsWith("right")) {
+            ctx.textAlign = "right";
+            ctx.fillText(pNum, w - padX, y);
+          } else if (pos.endsWith("left")) {
+            ctx.textAlign = "left";
+            ctx.fillText(pNum, padX, y);
+          } else {
+            ctx.textAlign = "center";
+            ctx.fillText(pNum, w / 2, y);
+          }
+        }
+        ctx.restore();
+      }
+
+      els.prevPageBtn.addEventListener("click", () => {
+        if (currentPage > 1) { currentPage--; renderBasePage(); }
+      });
+      els.nextPageBtn.addEventListener("click", () => {
+        if (currentPage < totalPages) { currentPage++; renderBasePage(); }
+      });
+
+      // --- 2. Lossless Vector PDF Export ---
+      async function buildStampedPdf() {
+        const { PDFDocument, StandardFonts, rgb, degrees } = window.PDFLib;
+        const pdfDoc = await PDFDocument.load(pdfMasterBytes);
+        const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+        const fontReg = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+        const targets = getTargetPageSet();
+        const wm = sanitizeWinAnsi(els.wmText.value);
+        const hdr = sanitizeWinAnsi(els.headerText.value);
+        const ftr = sanitizeWinAnsi(els.footerText.value);
+        const colorCfg = COLORS[els.wmColor.value] || COLORS.gray;
+        const wmRgb = rgb(colorCfg.rgb[0], colorCfg.rgb[1], colorCfg.rgb[2]);
+        const metaRgb = rgb(0.2, 0.25, 0.33);
+        const wmSize = Math.max(12, parseInt(els.wmSize.value, 10) || 52);
+        const wmOpacity = Math.min(1, Math.max(0.05, (parseInt(els.wmOpacity.value, 10) || 25) / 100));
+        const mSize = Math.max(7, parseInt(els.marginFontSize.value, 10) || 10);
+        const pos = els.pageNumPos.value;
+
+        const pdfPages = pdfDoc.getPages();
+        const padX = 28;
+        const padY = 20;
+
+        for (let i = 0; i < pdfPages.length; i++) {
+          const pNumIdx = i + 1;
+          if (!targets.has(pNumIdx)) continue;
+
+          const page = pdfPages[i];
+          const { width, height } = page.getSize();
+
+          if (wm) {
+            const tw = fontBold.widthOfTextAtSize(wm, wmSize);
+            const rad = Math.PI / 4;
+            const cx = width / 2;
+            const cy = height / 2;
+            // Center rotated text accurately around (cx, cy)
+            const x = cx - (tw / 2) * Math.cos(rad) + (wmSize / 3) * Math.sin(rad);
+            const y = cy - (tw / 2) * Math.sin(rad) - (wmSize / 3) * Math.cos(rad);
+            page.drawText(wm, {
+              x,
+              y,
+              size: wmSize,
+              font: fontBold,
+              color: wmRgb,
+              opacity: wmOpacity,
+              rotate: degrees(45)
+            });
+          }
+
+          if (hdr) {
+            const hw = fontReg.widthOfTextAtSize(hdr, mSize);
+            page.drawText(hdr, {
+              x: (width - hw) / 2,
+              y: height - padY - mSize,
+              size: mSize,
+              font: fontReg,
+              color: metaRgb
+            });
+          }
+
+          const pLabel = formatPageNum(pNumIdx, pdfPages.length);
+          if (ftr) {
+            const fw = fontReg.widthOfTextAtSize(ftr, mSize);
+            const fx = pos === "bottom-center" ? padX : (width - fw) / 2;
+            page.drawText(ftr, { x: fx, y: padY, size: mSize, font: fontReg, color: metaRgb });
+          }
+
+          if (pLabel) {
+            const pw = fontBold.widthOfTextAtSize(pLabel, mSize);
+            const py = pos.startsWith("top") ? height - padY - mSize : padY;
+            let px = (width - pw) / 2;
+            if (pos.endsWith("right")) px = width - padX - pw;
+            else if (pos.endsWith("left")) px = padX;
+            page.drawText(pLabel, { x: px, y: py, size: mSize, font: fontBold, color: metaRgb });
+          }
+        }
+
+        const outBytes = await pdfDoc.save({ useObjectStreams: true });
+        return {
+          blob: new Blob([outBytes], { type: "application/pdf" }),
+          filename: `${baseName}_stamped.pdf`
+        };
+      }
+
+      async function runExport(sendToCompressor) {
+        if (!pdfMasterBytes || busy) return;
+        busy = true;
+        els.exportBtn.disabled = true;
+        els.sendCompressBtn.disabled = true;
+        try {
+          const { blob, filename } = await buildStampedPdf();
+          if (sendToCompressor) {
+            await LO.handoffSend(blob, filename, "./pdf-compressor.html");
+            return;
+          }
+          LO.downloadBlob(blob, filename);
+          LO.showToast(`Downloaded "${filename}" (${LO.formatBytes(blob.size)}) — lossless.`);
+        } catch (err) {
+          console.error(err);
+          LO.showToast(`Export failed: ${err.message}`);
+        } finally {
+          busy = false;
+          els.exportBtn.disabled = false;
+          els.sendCompressBtn.disabled = false;
+        }
+      }
+
+      els.exportBtn.addEventListener("click", () => runExport(false));
+      els.sendCompressBtn.addEventListener("click", () => runExport(true));
+
+      LO.handoffReceive().then((file) => {
+        if (file && (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf"))) {
+          LO.showToast(`Loaded "${file.name}" from previous tool.`);
+          handleFile(file);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

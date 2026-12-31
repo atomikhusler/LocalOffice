@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Passport Photo Sheet &amp; Portal Resizer — LocalOffice</title>
+
+  <link rel="stylesheet" href="../shared/styles.css" />
+  <script src="../shared/utils.js"></script>
+
+  <!-- UMD build: cached offline by Service Worker & works directly via file:// -->
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+
+  <style>
+    .passport-grid {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 820px) {
+      .passport-grid { grid-template-columns: 1fr; }
+    }
+    .crop-stage {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    #cropCanvas {
+      background: #ffffff;
+      border: 2px solid var(--accent);
+      border-radius: 4px;
+      cursor: grab;
+      touch-action: none;
+      max-width: 100%;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+    #cropCanvas:active { cursor: grabbing; }
+    .a4-stage {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    #sheetCanvas {
+      max-width: 100%;
+      max-height: 480px;
+      height: auto;
+      background: #ffffff;
+      border-radius: 4px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    }
+    .range-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .range-row input { flex: 1; }
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 6px;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    .checkbox-row input { width: 17px; height: 17px; accent-color: var(--accent); cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <a href="../index.html" class="back-link">← All Tools</a>
+        <div class="page-title">
+          <h1>Passport Photo Sheet &amp; Portal Resizer</h1>
+          <p>Crop to 35×45 mm or 2×2 in, export a single photo under an exact KB limit, or print a full A4 sheet.</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="status-pill" id="networkPill">
+          <span class="status-dot"></span>
+          <span id="networkText">Online • 100% Local</span>
+        </div>
+        <button class="btn" id="themeToggle" aria-label="Toggle color theme">☀ Light</button>
+      </div>
+    </header>
+
+    <!-- Upload Controls -->
+    <section class="panel">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <button type="button" class="btn btn-primary" id="browseBtn">📁 Choose Photo</button>
+          <button type="button" class="btn" id="camBtn">📷 Take Photo</button>
+          <input type="file" id="fileInput" accept="image/*" class="hidden" />
+          <input type="file" id="camInput" accept="image/*" capture="user" class="hidden" />
+        </div>
+        <span id="photoStatus" style="font-size: 0.83rem; color: var(--muted);">Upload a portrait photo to crop &amp; arrange on A4</span>
+      </div>
+    </section>
+
+    <!-- Settings Panel -->
+    <section class="panel">
+      <div class="panel-title">Photo Size, A4 Sheet Copies &amp; Portal KB Limit</div>
+      <div class="controls-grid">
+        <div class="control-group">
+          <label for="sizePreset">Standard Photo Size</label>
+          <select id="sizePreset">
+            <option value="in-35x45" selected>India Passport / Exam (35 × 45 mm)</option>
+            <option value="us-51x51">US / OCI / Visa (51 × 51 mm • 2×2 in)</option>
+            <option value="pan-25x35">India PAN Card (25 × 35 mm)</option>
+            <option value="stamp-20x25">Stamp Size (20 × 25 mm)</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="copyCount">Copies on A4 Sheet</label>
+          <select id="copyCount">
+            <option value="4">4 Photos (1 Row)</option>
+            <option value="8" selected>8 Photos (2 Rows)</option>
+            <option value="12">12 Photos (3 Rows)</option>
+            <option value="20">20 Photos (Full Sheet)</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="portalKb">Single Photo Target Limit (KB)</label>
+          <input type="number" id="portalKb" min="10" max="1024" value="50" />
+          <span class="control-hint">Exam/Govt portals usually ask for 20–50 KB or 100 KB.</span>
+        </div>
+
+        <div class="control-group">
+          <label>Print Guides</label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="cutLinesCheck" checked />
+            Thin gray cut border around photos
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="headGuideCheck" checked />
+            Show face alignment guide (preview only)
+          </label>
+        </div>
+      </div>
+
+      <div class="toolbar" style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border);">
+        <button type="button" class="btn" id="dlSingleBtn" disabled>⬇ Single Portal JPG (&lt; 50 KB)</button>
+        <div class="toolbar-group">
+          <button type="button" class="btn" id="dlSheetPngBtn" disabled>⬇ A4 Sheet (.PNG)</button>
+          <button type="button" class="btn btn-primary" id="dlSheetPdfBtn" disabled>⬇ Printable A4 Sheet (.PDF)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Cropper + Live A4 Preview -->
+    <section class="passport-grid hidden" id="workspaceGrid">
+      <div class="panel" style="margin-bottom: 0;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+          <div class="panel-title" style="margin-bottom: 0;">1. Drag &amp; Zoom to Frame</div>
+          <button type="button" class="btn btn-sm" id="rotBtn">↻ 90°</button>
+        </div>
+        <div class="crop-stage">
+          <canvas id="cropCanvas" width="245" height="315"></canvas>
+          <div class="range-row">
+            <span>Zoom</span>
+            <input type="range" id="zoomSlider" min="1" max="3" step="0.02" value="1" />
+            <strong id="zoomVal">1.0×</strong>
+          </div>
+          <button type="button" class="btn btn-sm" id="centerBtn">Reset Framing</button>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-bottom: 0;">
+        <div class="panel-title">2. Live A4 Print Sheet Preview (210 × 297 mm)</div>
+        <div class="a4-stage">
+          <canvas id="sheetCanvas" width="794" height="1123"></canvas>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const LO = window.LocalOffice;
+      LO.initTheme("themeToggle");
+      LO.initNetworkStatus("networkPill", "networkText");
+
+      const A4_MM = { w: 210, h: 297 };
+      const MM_TO_PT = 72 / 25.4;
+
+      const PRESETS = {
+        "in-35x45":    { w: 35, h: 45 },
+        "us-51x51":    { w: 51, h: 51 },
+        "pan-25x35":   { w: 25, h: 35 },
+        "stamp-20x25": { w: 20, h: 25 }
+      };
+
+      let bitmap = null;
+      let rot = 0;
+      let zoom = 1.0;
+      let panX = 0; // normalized offset (-1..1)
+      let panY = 0;
+      let dragging = false;
+      let dragPrev = null;
+
+      const els = {
+        browseBtn: document.getElementById("browseBtn"),
+        camBtn: document.getElementById("camBtn"),
+        fileInput: document.getElementById("fileInput"),
+        camInput: document.getElementById("camInput"),
+        photoStatus: document.getElementById("photoStatus"),
+        sizePreset: document.getElementById("sizePreset"),
+        copyCount: document.getElementById("copyCount"),
+        portalKb: document.getElementById("portalKb"),
+        cutLinesCheck: document.getElementById("cutLinesCheck"),
+        headGuideCheck: document.getElementById("headGuideCheck"),
+        dlSingleBtn: document.getElementById("dlSingleBtn"),
+        dlSheetPngBtn: document.getElementById("dlSheetPngBtn"),
+        dlSheetPdfBtn: document.getElementById("dlSheetPdfBtn"),
+        workspaceGrid: document.getElementById("workspaceGrid"),
+        cropCanvas: document.getElementById("cropCanvas"),
+        zoomSlider: document.getElementById("zoomSlider"),
+        zoomVal: document.getElementById("zoomVal"),
+        rotBtn: document.getElementById("rotBtn"),
+        centerBtn: document.getElementById("centerBtn"),
+        sheetCanvas: document.getElementById("sheetCanvas")
+      };
+
+      function getPreset() {
+        return PRESETS[els.sizePreset.value] || PRESETS["in-35x45"];
+      }
+
+      function syncPortalBtnLabel() {
+        const kb = Math.max(10, parseInt(els.portalKb.value, 10) || 50);
+        els.dlSingleBtn.textContent = `⬇ Single Portal JPG (< ${kb} KB)`;
+      }
+      els.portalKb.addEventListener("input", syncPortalBtnLabel);
+      syncPortalBtnLabel();
+
+      // --- 1. Upload ---
+      els.browseBtn.addEventListener("click", () => els.fileInput.click());
+      els.camBtn.addEventListener("click", () => els.camInput.click());
+      els.fileInput.addEventListener("change", (e) => {
+        if (e.target.files[0]) loadPhoto(e.target.files[0]);
+        els.fileInput.value = "";
+      });
+      els.camInput.addEventListener("change", (e) => {
+        if (e.target.files[0]) loadPhoto(e.target.files[0]);
+        els.camInput.value = "";
+      });
+
+      async function loadPhoto(file) {
+        if (!file || !file.type.startsWith("image/")) {
+          LO.showToast("Please choose an image file.");
+          return;
+        }
+        if (bitmap) bitmap.close();
+        try {
+          bitmap = await createImageBitmap(file);
+          rot = 0;
+          zoom = 1.0;
+          panX = 0;
+          panY = 0;
+          els.zoomSlider.value = "1";
+          els.zoomVal.textContent = "1.0×";
+          els.photoStatus.textContent = `Loaded: ${file.name} (${bitmap.width}×${bitmap.height}px)`;
+          els.workspaceGrid.classList.remove("hidden");
+          els.dlSingleBtn.disabled = false;
+          els.dlSheetPngBtn.disabled = false;
+          els.dlSheetPdfBtn.disabled = false;
+          renderAll();
+        } catch (err) {
+          LO.showToast(`Could not load photo: ${err.message}`);
+        }
+      }
+
+      // --- 2. Render Cropped Passport Photo onto Any Target Canvas ---
+      function drawCroppedPhoto(targetCanvas, outW, outH, showGuide) {
+        targetCanvas.width = outW;
+        targetCanvas.height = outH;
+        const ctx = targetCanvas.getContext("2d", { alpha: false });
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, outW, outH);
+        if (!bitmap) return;
+
+        const swapped = rot === 90 || rot === 270;
+        const srcW = swapped ? bitmap.height : bitmap.width;
+        const srcH = swapped ? bitmap.width : bitmap.height;
+
+        // Cover scale * zoom
+        const baseScale = Math.max(outW / srcW, outH / srcH);
+        const drawScale = baseScale * zoom;
+        const drawW = srcW * drawScale;
+        const drawH = srcH * drawScale;
+
+        const maxPanX = Math.max(0, (drawW - outW) / 2);
+        const maxPanY = Math.max(0, (drawH - outH) / 2);
+        const cx = outW / 2 + panX * maxPanX;
+        const cy = outH / 2 + panY * maxPanY;
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        if (rot) ctx.rotate((rot * Math.PI) / 180);
+        const imgW = (swapped ? drawH : drawW);
+        const imgH = (swapped ? drawW : drawH);
+        ctx.drawImage(bitmap, -imgW / 2, -imgH / 2, imgW, imgH);
+        ctx.restore();
+
+        if (showGuide) {
+          // Subtle oval head/shoulder alignment overlay (preview only)
+          ctx.save();
+          ctx.strokeStyle = "rgba(59, 130, 246, 0.55)";
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.ellipse(outW / 2, outH * 0.42, outW * 0.27, outH * 0.27, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // --- 3. Render Multi-Copy A4 Print Sheet ---
+      function renderA4Sheet(targetCanvas, dpi) {
+        const pxPerMm = dpi / 25.4;
+        targetCanvas.width = Math.round(A4_MM.w * pxPerMm);
+        targetCanvas.height = Math.round(A4_MM.h * pxPerMm);
+        const ctx = targetCanvas.getContext("2d", { alpha: false });
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, targetCanvas.width, targetCanvas.height);
+        if (!bitmap) return;
+
+        const preset = getPreset();
+        const photoWpx = Math.round(preset.w * pxPerMm);
+        const photoHpx = Math.round(preset.h * pxPerMm);
+
+        // Render one crisp cropped tile at target DPI
+        const tile = document.createElement("canvas");
+        drawCroppedPhoto(tile, photoWpx, photoHpx, false);
+
+        const count = parseInt(els.copyCount.value, 10) || 8;
+        const marginMm = 12;
+        const gapMm = 5;
+        const cols = Math.max(1, Math.floor((A4_MM.w - marginMm * 2 + gapMm) / (preset.w + gapMm)));
+        const maxRows = Math.max(1, Math.floor((A4_MM.h - marginMm * 2 + gapMm) / (preset.h + gapMm)));
+        const drawCount = Math.min(count, cols * maxRows);
+
+        const totalGridW = Math.min(drawCount, cols) * preset.w + (Math.min(drawCount, cols) - 1) * gapMm;
+        const startXmm = (A4_MM.w - totalGridW) / 2;
+        const startYmm = marginMm;
+        const drawBorder = els.cutLinesCheck.checked;
+
+        for (let i = 0; i < drawCount; i++) {
+          const r = Math.floor(i / cols);
+          const c = i % cols;
+          const x = Math.round((startXmm + c * (preset.w + gapMm)) * pxPerMm);
+          const y = Math.round((startYmm + r * (preset.h + gapMm)) * pxPerMm);
+          ctx.drawImage(tile, x, y, photoWpx, photoHpx);
+
+          if (drawBorder) {
+            ctx.save();
+            ctx.strokeStyle = "#94a3b8";
+            ctx.lineWidth = Math.max(1, dpi / 200);
+            ctx.strokeRect(x, y, photoWpx, photoHpx);
+            ctx.restore();
+          }
+        }
+        tile.width = 0;
+        tile.height = 0;
+      }
+
+      function renderAll() {
+        const preset = getPreset();
+        const previewH = 300;
+        const previewW = Math.round(previewH * (preset.w / preset.h));
+        drawCroppedPhoto(els.cropCanvas, previewW, previewH, els.headGuideCheck.checked);
+        renderA4Sheet(els.sheetCanvas, 96);
+      }
+
+      // Interactive Drag-to-Pan & Zoom
+      els.cropCanvas.addEventListener("pointerdown", (e) => {
+        if (!bitmap) return;
+        e.preventDefault();
+        dragging = true;
+        dragPrev = { x: e.clientX, y: e.clientY };
+        els.cropCanvas.setPointerCapture(e.pointerId);
+      });
+      els.cropCanvas.addEventListener("pointermove", (e) => {
+        if (!dragging || !dragPrev) return;
+        e.preventDefault();
+        const dx = (e.clientX - dragPrev.x) / 100;
+        const dy = (e.clientY - dragPrev.y) / 100;
+        dragPrev = { x: e.clientX, y: e.clientY };
+        panX = Math.min(1, Math.max(-1, panX + dx));
+        panY = Math.min(1, Math.max(-1, panY + dy));
+        renderAll();
+      });
+      function stopDrag() { dragging = false; dragPrev = null; }
+      els.cropCanvas.addEventListener("pointerup", stopDrag);
+      els.cropCanvas.addEventListener("pointercancel", stopDrag);
+
+      els.zoomSlider.addEventListener("input", () => {
+        zoom = parseFloat(els.zoomSlider.value);
+        els.zoomVal.textContent = `${zoom.toFixed(1)}×`;
+        renderAll();
+      });
+      els.rotBtn.addEventListener("click", () => {
+        rot = (rot + 90) % 360;
+        renderAll();
+      });
+      els.centerBtn.addEventListener("click", () => {
+        zoom = 1.0; panX = 0; panY = 0;
+        els.zoomSlider.value = "1";
+        els.zoomVal.textContent = "1.0×";
+        renderAll();
+      });
+      [els.sizePreset, els.copyCount, els.cutLinesCheck, els.headGuideCheck]
+        .forEach((el) => el.addEventListener("change", renderAll));
+
+      // --- 4. Exports ---
+      // A) Single Portal JPG under exact KB target (binary search)
+      els.dlSingleBtn.addEventListener("click", async () => {
+        if (!bitmap) return;
+        const preset = getPreset();
+        const targetBytes = Math.max(10, parseInt(els.portalKb.value, 10) || 50) * 1024;
+        const pxPerMm = 300 / 25.4;
+        const baseW = Math.round(preset.w * pxPerMm);
+        const baseH = Math.round(preset.h * pxPerMm);
+
+        const c = document.createElement("canvas");
+        try {
+          let scale = 1.0;
+          let bestBlob = null;
+          for (let attempt = 0; attempt < 5; attempt++) {
+            drawCroppedPhoto(c, Math.max(120, Math.round(baseW * scale)), Math.max(120, Math.round(baseH * scale)), false);
+            const minB = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.15));
+            bestBlob = minB;
+            if (minB.size <= targetBytes) {
+              let lo = 0.15, hi = 0.96;
+              for (let step = 0; step < 7; step++) {
+                const mid = (lo + hi) / 2;
+                const cand = await new Promise((res) => c.toBlob(res, "image/jpeg", mid));
+                if (cand.size <= targetBytes) { bestBlob = cand; lo = mid; }
+                else hi = mid;
+              }
+              break;
+            }
+            scale *= 0.8;
+          }
+          const name = `Passport_${preset.w}x${preset.h}mm_${Math.round(bestBlob.size / 1024)}KB.jpg`;
+          LO.downloadBlob(bestBlob, name);
+          LO.showToast(`Downloaded "${name}" (${LO.formatBytes(bestBlob.size)}).`);
+        } finally {
+          c.width = 0; c.height = 0;
+        }
+      });
+
+      // B) 300 DPI A4 Sheet PNG
+      els.dlSheetPngBtn.addEventListener("click", async () => {
+        if (!bitmap) return;
+        const c = document.createElement("canvas");
+        try {
+          renderA4Sheet(c, 300);
+          const blob = await new Promise((res) => c.toBlob(res, "image/png"));
+          LO.downloadBlob(blob, `Passport_Sheet_A4_${els.copyCount.value}pcs.png`);
+          LO.showToast("Downloaded 300 DPI A4 PNG sheet.");
+        } finally {
+          c.width = 0; c.height = 0;
+        }
+      });
+
+      // C) 300 DPI A4 Sheet PDF
+      els.dlSheetPdfBtn.addEventListener("click", async () => {
+        if (!bitmap) return;
+        if (typeof window.PDFLib === "undefined") {
+          LO.showToast("pdf-lib not cached yet. Connect once while online.");
+          return;
+        }
+        const c = document.createElement("canvas");
+        try {
+          renderA4Sheet(c, 300);
+          const jpgBlob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.94));
+          const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
+          const { PDFDocument } = window.PDFLib;
+          const pdfDoc = await PDFDocument.create();
+          const pageW = A4_MM.w * MM_TO_PT;
+          const pageH = A4_MM.h * MM_TO_PT;
+          const page = pdfDoc.addPage([pageW, pageH]);
+          const embedded = await pdfDoc.embedJpg(jpgBytes);
+          page.drawImage(embedded, { x: 0, y: 0, width: pageW, height: pageH });
+          const pdfBytes = await pdfDoc.save({ useObjectStreams: true });
+          const pdfBlob = new Blob([pdfBytes], { type: "application/pdf" });
+          const outName = `Passport_Sheet_A4_${els.copyCount.value}pcs.pdf`;
+          LO.downloadBlob(pdfBlob, outName);
+          LO.showToast(`Downloaded "${outName}" (${LO.formatBytes(pdfBlob.size)}).`);
+        } catch (err) {
+          LO.showToast(`PDF export failed: ${err.message}`);
+        } finally {
+          c.width = 0; c.height = 0;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

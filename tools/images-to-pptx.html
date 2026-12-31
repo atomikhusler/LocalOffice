@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Images to PPTX / PDF — LocalOffice</title>
+
+  <link rel="stylesheet" href="../shared/styles.css" />
+  <script src="../shared/utils.js"></script>
+
+  <!-- UMD builds: cached offline by Service Worker & work directly via file:// -->
+  <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+
+  <style>
+    .img-card-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .img-name {
+      font-size: 0.74rem;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      padding: 0 10px 8px;
+    }
+    .order-badge {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: rgba(15, 23, 42, 0.85);
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+    }
+    .remove-btn {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.35);
+      color: var(--danger);
+    }
+    .remove-btn:hover {
+      background: rgba(239, 68, 68, 0.25);
+      border-color: var(--danger);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <a href="../index.html" class="back-link">← All Tools</a>
+        <div class="page-title">
+          <h1>Images to PPTX / PDF</h1>
+          <p>Batch-pack photos or scanned pages into Landscape or Portrait slides or a printable PDF.</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="status-pill" id="networkPill">
+          <span class="status-dot"></span>
+          <span id="networkText">Online • 100% Local</span>
+        </div>
+        <button class="btn" id="themeToggle" aria-label="Toggle color theme">☀ Light</button>
+      </div>
+    </header>
+
+    <!-- Upload Area -->
+    <div class="drop-zone" id="dropZone">
+      <div class="drop-zone-icon">🖼️</div>
+      <h2 id="dropTitle">Drop images here or click to select multiple photos</h2>
+      <p id="dropSubtitle">Supports JPG, PNG, WebP, BMP • Add more images anytime • Zero server uploads</p>
+      <input type="file" id="fileInput" accept="image/*" multiple class="hidden" />
+    </div>
+
+    <!-- Layout & Output Settings -->
+    <section class="panel">
+      <div class="panel-title">Output Format, Layout &amp; Quality Settings</div>
+      <div class="controls-grid">
+        <div class="control-group">
+          <label for="outputFormat">Output Format</label>
+          <select id="outputFormat">
+            <option value="pptx" selected>PowerPoint Deck (.PPTX)</option>
+            <option value="pdf">Printable Document (.PDF)</option>
+          </select>
+          <span class="control-hint">Choose slides or a single multi-page PDF.</span>
+        </div>
+
+        <div class="control-group">
+          <label for="pageLayout">Slide / Page Orientation</label>
+          <select id="pageLayout">
+            <option value="landscape-16x9" selected>Landscape — 16:9 Widescreen (13.33" × 7.5")</option>
+            <option value="landscape-4x3">Landscape — 4:3 Standard (10" × 7.5")</option>
+            <option value="landscape-a4">Landscape — A4 Sheet (11.69" × 8.27")</option>
+            <option value="portrait-a4">Portrait — A4 Sheet (8.27" × 11.69")</option>
+            <option value="portrait-9x16">Portrait — 9:16 Vertical (7.5" × 13.33")</option>
+          </select>
+          <span class="control-hint">Forces consistent dimensions across every page.</span>
+        </div>
+
+        <div class="control-group">
+          <label for="perSlide">Images per Slide / Page</label>
+          <select id="perSlide">
+            <option value="1" selected>1 Image per Slide (Full)</option>
+            <option value="2">2 Images per Slide (Split Grid)</option>
+            <option value="4">4 Images per Slide (2×2 Grid)</option>
+          </select>
+          <span class="control-hint">Great for handouts, receipts, or photo albums.</span>
+        </div>
+
+        <div class="control-group">
+          <label for="fitMode">Image Fit Mode</label>
+          <select id="fitMode">
+            <option value="contain" selected>Fit Cleanly (No Cropping)</option>
+            <option value="cover">Fill Slot (Full-Bleed Center Crop)</option>
+          </select>
+          <span class="control-hint">Fit keeps full image; Fill removes blank margins.</span>
+        </div>
+
+        <div class="control-group">
+          <label for="marginSize">Page Margin / Spacing</label>
+          <select id="marginSize">
+            <option value="0">None (Edge-to-Edge)</option>
+            <option value="0.25" selected>Small (0.25 in)</option>
+            <option value="0.5">Medium (0.5 in)</option>
+          </select>
+          <span class="control-hint">Adds clean breathing room around images.</span>
+        </div>
+
+        <div class="control-group">
+          <label for="qualityMode">Image Encoding Quality</label>
+          <select id="qualityMode">
+            <option value="jpeg-92" selected>HD JPEG (92% — Crisp &amp; Balanced)</option>
+            <option value="jpeg-78">Compact JPEG (78% — Smaller File)</option>
+            <option value="png">Lossless PNG (Largest, Zero Artifacts)</option>
+          </select>
+          <span class="control-hint">HD JPEG is ideal for photos &amp; WhatsApp sharing.</span>
+        </div>
+
+        <div class="control-group">
+          <label for="bgSelect">Background Color</label>
+          <select id="bgSelect">
+            <option value="FFFFFF" selected>White (#FFFFFF)</option>
+            <option value="000000">Black (#000000)</option>
+            <option value="0F172A">Slate Dark (#0F172A)</option>
+          </select>
+          <span class="control-hint">Fills margins and slide canvas background.</span>
+        </div>
+
+        <div class="control-group">
+          <label for="fileNameInput">Output Filename</label>
+          <input type="text" id="fileNameInput" value="Photo_Deck" placeholder="Enter filename..." />
+          <span class="control-hint">Extension (.pptx or .pdf) is added automatically.</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Action Bar -->
+    <section class="panel hidden" id="actionPanel">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <button class="btn btn-sm" id="addMoreBtn" type="button">+ Add More</button>
+          <button class="btn btn-sm" id="sortAscBtn" type="button">Sort A→Z</button>
+          <button class="btn btn-sm" id="sortDescBtn" type="button">Sort Z→A</button>
+          <button class="btn btn-sm" id="rotateAllBtn" type="button">↻ Rotate All 90°</button>
+          <button class="btn btn-danger btn-sm" id="clearAllBtn" type="button">Clear All</button>
+          <span id="countBadge" style="font-size: 0.85rem; color: var(--muted); font-weight: 600; margin-left: 4px;"></span>
+        </div>
+
+        <div class="toolbar-group">
+          <button class="btn btn-primary" id="exportBtn" type="button">Export .PPTX</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Progress Panel -->
+    <section class="panel hidden" id="progressPanel">
+      <div class="progress-header">
+        <strong id="progressLabel">Building file...</strong>
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <span id="progressPct" style="font-weight: 700;">0%</span>
+          <button class="btn btn-danger btn-sm hidden" id="cancelBtn" type="button">Cancel</button>
+        </div>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+      <div class="status-msg" id="statusMsg"></div>
+    </section>
+
+    <!-- Image Preview & Reorder Grid -->
+    <section id="previewSection" class="hidden">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+        <h3 style="font-size: 0.98rem;">Image Queue (Reorder, Rotate 90°, or Remove)</h3>
+        <span style="font-size: 0.8rem; color: var(--muted);" id="slideCountHint"></span>
+      </div>
+      <div class="page-grid" id="imageGrid"></div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const LO = window.LocalOffice;
+      const PREF_KEY = "localoffice_img2pptx_v1";
+
+      const LAYOUTS = {
+        "landscape-16x9": { name: "LO_L169", w: 13.333, h: 7.5,    isPortrait: false },
+        "landscape-4x3":  { name: "LO_L43",  w: 10.0,   h: 7.5,    isPortrait: false },
+        "landscape-a4":   { name: "LO_LA4",  w: 11.69,  h: 8.27,   isPortrait: false },
+        "portrait-a4":    { name: "LO_PA4",  w: 8.27,   h: 11.69,  isPortrait: true  },
+        "portrait-9x16":  { name: "LO_P916", w: 7.5,    h: 13.333, isPortrait: true  }
+      };
+
+      LO.initTheme("themeToggle");
+      LO.initNetworkStatus("networkPill", "networkText");
+
+      let items = []; // { id, file, name, size, url, width, height, rot }
+      let nextId = 1;
+      let cancelRequested = false;
+
+      const els = {
+        dropZone: document.getElementById("dropZone"),
+        fileInput: document.getElementById("fileInput"),
+        dropTitle: document.getElementById("dropTitle"),
+        dropSubtitle: document.getElementById("dropSubtitle"),
+        outputFormat: document.getElementById("outputFormat"),
+        pageLayout: document.getElementById("pageLayout"),
+        perSlide: document.getElementById("perSlide"),
+        fitMode: document.getElementById("fitMode"),
+        marginSize: document.getElementById("marginSize"),
+        qualityMode: document.getElementById("qualityMode"),
+        bgSelect: document.getElementById("bgSelect"),
+        fileNameInput: document.getElementById("fileNameInput"),
+        actionPanel: document.getElementById("actionPanel"),
+        addMoreBtn: document.getElementById("addMoreBtn"),
+        sortAscBtn: document.getElementById("sortAscBtn"),
+        sortDescBtn: document.getElementById("sortDescBtn"),
+        rotateAllBtn: document.getElementById("rotateAllBtn"),
+        clearAllBtn: document.getElementById("clearAllBtn"),
+        countBadge: document.getElementById("countBadge"),
+        exportBtn: document.getElementById("exportBtn"),
+        progressPanel: document.getElementById("progressPanel"),
+        progressLabel: document.getElementById("progressLabel"),
+        progressPct: document.getElementById("progressPct"),
+        progressFill: document.getElementById("progressFill"),
+        statusMsg: document.getElementById("statusMsg"),
+        cancelBtn: document.getElementById("cancelBtn"),
+        previewSection: document.getElementById("previewSection"),
+        slideCountHint: document.getElementById("slideCountHint"),
+        imageGrid: document.getElementById("imageGrid")
+      };
+
+      // --- 1. Preferences ---
+      const prefs = LO.loadPrefs(PREF_KEY, {
+        outputFormat: "pptx",
+        pageLayout: "landscape-16x9",
+        perSlide: "1",
+        fitMode: "contain",
+        marginSize: "0.25",
+        qualityMode: "jpeg-92",
+        bg: "FFFFFF"
+      });
+      els.outputFormat.value = prefs.outputFormat;
+      els.pageLayout.value = prefs.pageLayout;
+      els.perSlide.value = prefs.perSlide;
+      els.fitMode.value = prefs.fitMode;
+      els.marginSize.value = prefs.marginSize;
+      els.qualityMode.value = prefs.qualityMode;
+      els.bgSelect.value = prefs.bg;
+
+      function syncExportLabel() {
+        const fmt = els.outputFormat.value.toUpperCase();
+        els.exportBtn.textContent = `Export .${fmt}`;
+        updateSummary();
+      }
+
+      function persistPrefs() {
+        LO.savePrefs(PREF_KEY, {
+          outputFormat: els.outputFormat.value,
+          pageLayout: els.pageLayout.value,
+          perSlide: els.perSlide.value,
+          fitMode: els.fitMode.value,
+          marginSize: els.marginSize.value,
+          qualityMode: els.qualityMode.value,
+          bg: els.bgSelect.value
+        });
+        syncExportLabel();
+      }
+
+      [els.outputFormat, els.pageLayout, els.perSlide, els.fitMode, els.marginSize, els.qualityMode, els.bgSelect]
+        .forEach((el) => el.addEventListener("change", persistPrefs));
+      syncExportLabel();
+
+      // --- 2. Helpers ---
+        function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+function setProgress(visible, label, pct, msg = "", showCancel = false) {
+        els.progressPanel.classList.toggle("hidden", !visible);
+        els.progressLabel.textContent = label;
+        els.progressPct.textContent = `${Math.round(pct)}%`;
+        els.progressFill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+        els.statusMsg.textContent = msg;
+        els.cancelBtn.classList.toggle("hidden", !showCancel);
+      }
+
+      function hexToRgb01(hex) {
+        const clean = hex.replace("#", "");
+        return {
+          r: parseInt(clean.slice(0, 2), 16) / 255,
+          g: parseInt(clean.slice(2, 4), 16) / 255,
+          b: parseInt(clean.slice(4, 6), 16) / 255
+        };
+      }
+
+      function updateSummary() {
+        const count = items.length;
+        const per = parseInt(els.perSlide.value, 10) || 1;
+        const slides = Math.ceil(count / per);
+        const totalBytes = items.reduce((acc, it) => acc + it.size, 0);
+        const unit = els.outputFormat.value === "pdf" ? "page" : "slide";
+
+        els.actionPanel.classList.toggle("hidden", count === 0);
+        els.previewSection.classList.toggle("hidden", count === 0);
+        els.countBadge.textContent = `${count} image${count === 1 ? "" : "s"} (${LO.formatBytes(totalBytes)})`;
+        els.slideCountHint.textContent = count > 0
+          ? `Will create ${slides} ${unit}${slides === 1 ? "" : "s"} (${per} per ${unit})`
+          : "";
+        els.exportBtn.disabled = count === 0;
+      }
+
+      // --- 3. Render Queue Grid ---
+      function renderGrid() {
+        els.imageGrid.innerHTML = "";
+        items.forEach((item, idx) => {
+          const swapped = item.rot === 90 || item.rot === 270;
+          const effPortrait = swapped ? (item.width > item.height) : (item.height > item.width);
+
+          const card = document.createElement("div");
+          card.className = "page-card selected";
+          card.innerHTML = `
+            <div class="thumb-wrap">
+              <img src="${item.url}" alt="Image ${idx + 1}" style="${item.rot ? `transform: rotate(${item.rot}deg);` : ""}" loading="lazy" />
+              <span class="order-badge">#${idx + 1}</span>
+              <span class="orient-tag ${effPortrait ? "orient-portrait" : "orient-landscape"}">
+                ${effPortrait ? "Portrait" : "Landscape"}
+              </span>
+              ${item.rot ? `<span class="rot-badge">${item.rot}°</span>` : ""}
+            </div>
+            <div class="page-meta">
+              <div class="img-card-actions">
+                <button type="button" class="icon-btn move-left" title="Move earlier" ${idx === 0 ? "disabled" : ""}>←</button>
+                <button type="button" class="icon-btn move-right" title="Move later" ${idx === items.length - 1 ? "disabled" : ""}>→</button>
+                <button type="button" class="icon-btn rot-btn" title="Rotate 90°">↻</button>
+              </div>
+              <button type="button" class="icon-btn remove-btn" title="Remove image">✕</button>
+            </div>
+            <div class="img-name" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</div>
+          `;
+
+          card.querySelector(".move-left").addEventListener("click", () => {
+            if (idx > 0) {
+              [items[idx - 1], items[idx]] = [items[idx], items[idx - 1]];
+              renderGrid();
+            }
+          });
+          card.querySelector(".move-right").addEventListener("click", () => {
+            if (idx < items.length - 1) {
+              [items[idx + 1], items[idx]] = [items[idx], items[idx + 1]];
+              renderGrid();
+            }
+          });
+          card.querySelector(".rot-btn").addEventListener("click", () => {
+            item.rot = (item.rot + 90) % 360;
+            renderGrid();
+          });
+          card.querySelector(".remove-btn").addEventListener("click", () => {
+            URL.revokeObjectURL(item.url);
+            items.splice(idx, 1);
+            renderGrid();
+          });
+
+          els.imageGrid.appendChild(card);
+        });
+        updateSummary();
+      }
+
+      // --- 4. Add Files ---
+      async function addFiles(fileList) {
+        const valid = Array.from(fileList).filter((f) => f.type.startsWith("image/"));
+        if (valid.length === 0) return;
+
+        for (const file of valid) {
+          try {
+            const bitmap = await createImageBitmap(file);
+            const width = bitmap.width;
+            const height = bitmap.height;
+            bitmap.close();
+            const url = URL.createObjectURL(file);
+            items.push({
+              id: nextId++,
+              file,
+              name: file.name,
+              size: file.size,
+              url,
+              width,
+              height,
+              rot: 0
+            });
+          } catch (err) {
+            console.warn("Skipped unreadable image:", file.name, err);
+          }
+        }
+        renderGrid();
+      }
+
+      els.dropZone.addEventListener("click", () => els.fileInput.click());
+      els.addMoreBtn.addEventListener("click", () => els.fileInput.click());
+      els.dropZone.addEventListener("dragover", (e) => { e.preventDefault(); els.dropZone.classList.add("dragover"); });
+      els.dropZone.addEventListener("dragleave", () => els.dropZone.classList.remove("dragover"));
+      els.dropZone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        els.dropZone.classList.remove("dragover");
+        if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+      });
+      els.fileInput.addEventListener("change", (e) => {
+        if (e.target.files.length) addFiles(e.target.files);
+        els.fileInput.value = "";
+      });
+
+      // Queue Actions
+      els.sortAscBtn.addEventListener("click", () => {
+        items.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+        renderGrid();
+      });
+      els.sortDescBtn.addEventListener("click", () => {
+        items.sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true, sensitivity: "base" }));
+        renderGrid();
+      });
+      els.rotateAllBtn.addEventListener("click", () => {
+        items.forEach((it) => { it.rot = (it.rot + 90) % 360; });
+        renderGrid();
+      });
+      els.clearAllBtn.addEventListener("click", () => {
+        items.forEach((it) => URL.revokeObjectURL(it.url));
+        items = [];
+        els.progressPanel.classList.add("hidden");
+        renderGrid();
+      });
+      els.cancelBtn.addEventListener("click", () => {
+        cancelRequested = true;
+        els.cancelBtn.disabled = true;
+        els.statusMsg.textContent = "Cancelling...";
+      });
+
+      // --- 5. Slot Geometry & Canvas Processor ---
+      function getSlots(slideW, slideH, perSlide, margin, isPortrait) {
+        const usableW = slideW - margin * 2;
+        const usableH = slideH - margin * 2;
+        const gap = Math.max(0.12, margin * 0.6);
+
+        if (perSlide === 1) {
+          return [{ x: margin, y: margin, w: usableW, h: usableH }];
+        }
+        if (perSlide === 2) {
+          if (isPortrait) {
+            const h = (usableH - gap) / 2;
+            return [
+              { x: margin, y: margin, w: usableW, h },
+              { x: margin, y: margin + h + gap, w: usableW, h }
+            ];
+          } else {
+            const w = (usableW - gap) / 2;
+            return [
+              { x: margin, y: margin, w, h: usableH },
+              { x: margin + w + gap, y: margin, w, h: usableH }
+            ];
+          }
+        }
+        // 4 per slide (2x2 grid)
+        const w = (usableW - gap) / 2;
+        const h = (usableH - gap) / 2;
+        return [
+          { x: margin,           y: margin,           w, h },
+          { x: margin + w + gap, y: margin,           w, h },
+          { x: margin,           y: margin + h + gap, w, h },
+          { x: margin + w + gap, y: margin + h + gap, w, h }
+        ];
+      }
+
+      /**
+       * Renders an image with rotation + optional center-crop onto a recycled canvas.
+       * Caps resolution cleanly (max 2400px) so 50-photo exports never crash mobile RAM.
+       */
+      async function prepareImageForSlot(item, slot, fitMode, qualityMode, workCanvas, cropCanvas) {
+        const bitmap = await createImageBitmap(item.file);
+        try {
+          const rot = item.rot % 360;
+          const swapped = rot === 90 || rot === 270;
+          const maxDim = qualityMode === "jpeg-78" ? 1800 : 2400;
+          const rawW = swapped ? bitmap.height : bitmap.width;
+          const rawH = swapped ? bitmap.width : bitmap.height;
+          const downScale = Math.min(1, maxDim / Math.max(rawW, rawH));
+
+          const targetW = Math.max(1, Math.round(rawW * downScale));
+          const targetH = Math.max(1, Math.round(rawH * downScale));
+
+          workCanvas.width = targetW;
+          workCanvas.height = targetH;
+          const ctx = workCanvas.getContext("2d", { alpha: false });
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(0, 0, targetW, targetH);
+
+          ctx.save();
+          ctx.translate(targetW / 2, targetH / 2);
+          if (rot) ctx.rotate((rot * Math.PI) / 180);
+          const drawW = swapped ? targetH : targetW;
+          const drawH = swapped ? targetW : targetH;
+          ctx.drawImage(bitmap, -drawW / 2, -drawH / 2, drawW, drawH);
+          ctx.restore();
+
+          let outCanvas = workCanvas;
+          const imgRatio = targetW / targetH;
+          const slotRatio = slot.w / slot.h;
+          let box = { x: slot.x, y: slot.y, w: slot.w, h: slot.h };
+
+          if (fitMode === "cover") {
+            let sx = 0, sy = 0, sw = targetW, sh = targetH;
+            if (imgRatio > slotRatio) {
+              sw = Math.round(targetH * slotRatio);
+              sx = Math.round((targetW - sw) / 2);
+            } else {
+              sh = Math.round(targetW / slotRatio);
+              sy = Math.round((targetH - sh) / 2);
+            }
+            cropCanvas.width = sw;
+            cropCanvas.height = sh;
+            cropCanvas.getContext("2d", { alpha: false })
+              .drawImage(workCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+            outCanvas = cropCanvas;
+          } else {
+            if (imgRatio > slotRatio) {
+              box.w = slot.w;
+              box.h = slot.w / imgRatio;
+              box.x = slot.x;
+              box.y = slot.y + (slot.h - box.h) / 2;
+            } else {
+              box.h = slot.h;
+              box.w = slot.h * imgRatio;
+              box.y = slot.y;
+              box.x = slot.x + (slot.w - box.w) / 2;
+            }
+          }
+
+          const isPng = qualityMode === "png";
+          const mime = isPng ? "image/png" : "image/jpeg";
+          const q = qualityMode === "jpeg-78" ? 0.78 : 0.92;
+          const blob = await new Promise((res) => outCanvas.toBlob((b) => res(b), mime, q));
+          return { blob, isPng, box };
+        } finally {
+          bitmap.close();
+        }
+      }
+
+      function blobToDataUrl(blob) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+      }
+
+      // --- 6. Export Engine (.PPTX or .PDF) ---
+      els.exportBtn.addEventListener("click", async () => {
+        if (items.length === 0) return;
+
+        const fmt = els.outputFormat.value;
+        if (fmt === "pptx" && typeof window.PptxGenJS === "undefined") {
+          alert("PptxGenJS library not loaded. Connect once to cache it offline.");
+          return;
+        }
+        if (fmt === "pdf" && typeof window.PDFLib === "undefined") {
+          alert("pdf-lib library not loaded. Connect once to cache it offline.");
+          return;
+        }
+
+        cancelRequested = false;
+        els.cancelBtn.disabled = false;
+        els.exportBtn.disabled = true;
+
+        const layoutCfg = LAYOUTS[els.pageLayout.value];
+        const perSlide = parseInt(els.perSlide.value, 10);
+        const fitMode = els.fitMode.value;
+        const margin = parseFloat(els.marginSize.value);
+        const qualityMode = els.qualityMode.value;
+        const bgHex = els.bgSelect.value;
+        const slots = getSlots(layoutCfg.w, layoutCfg.h, perSlide, margin, layoutCfg.isPortrait);
+        const baseName = (els.fileNameInput.value.trim() || "Photo_Deck").replace(/[\\/:*?"<>|]/g, "_");
+
+        const workCanvas = document.createElement("canvas");
+        const cropCanvas = document.createElement("canvas");
+
+        try {
+          const totalSlides = Math.ceil(items.length / perSlide);
+          setProgress(true, `Building ${fmt.toUpperCase()}...`, 0, `Packing ${items.length} images into ${totalSlides} ${fmt === "pdf" ? "pages" : "slides"}...`, true);
+
+          if (fmt === "pptx") {
+            const pptx = new window.PptxGenJS();
+            pptx.defineLayout({ name: layoutCfg.name, width: layoutCfg.w, height: layoutCfg.h });
+            pptx.layout = layoutCfg.name;
+
+            for (let s = 0; s < totalSlides; s++) {
+              const slide = pptx.addSlide();
+              slide.background = { color: bgHex };
+
+              for (let k = 0; k < perSlide; k++) {
+                const idx = s * perSlide + k;
+                if (idx >= items.length) break;
+                if (cancelRequested) throw new Error("CANCELLED");
+
+                setProgress(true, `Processing image ${idx + 1} of ${items.length}...`, (idx / items.length) * 90, `Packing "${items[idx].name}" onto slide ${s + 1}...`, true);
+                const { blob, box } = await prepareImageForSlot(items[idx], slots[k], fitMode, qualityMode, workCanvas, cropCanvas);
+                const dataUrl = await blobToDataUrl(blob);
+                slide.addImage({ data: dataUrl, x: box.x, y: box.y, w: box.w, h: box.h });
+                await new Promise((r) => setTimeout(r, 10));
+              }
+            }
+
+            workCanvas.width = 0; workCanvas.height = 0;
+            cropCanvas.width = 0; cropCanvas.height = 0;
+            setProgress(true, "Packaging .PPTX...", 95, "Finalizing PowerPoint file locally...", false);
+            await new Promise((r) => setTimeout(r, 25));
+
+            const outName = `${baseName}.pptx`;
+            await pptx.writeFile({ fileName: outName });
+            setProgress(true, "Done!", 100, `Downloaded "${outName}" (${totalSlides} slides).`, false);
+          } else {
+            // PDF Export via pdf-lib (72 points = 1 inch; Y-axis originates at bottom-left)
+            const { PDFDocument, rgb } = window.PDFLib;
+            const pdfDoc = await PDFDocument.create();
+            const pageW = layoutCfg.w * 72;
+            const pageH = layoutCfg.h * 72;
+            const bgRgb = hexToRgb01(bgHex);
+
+            for (let s = 0; s < totalSlides; s++) {
+              const page = pdfDoc.addPage([pageW, pageH]);
+              page.drawRectangle({
+                x: 0, y: 0, width: pageW, height: pageH,
+                color: rgb(bgRgb.r, bgRgb.g, bgRgb.b)
+              });
+
+              for (let k = 0; k < perSlide; k++) {
+                const idx = s * perSlide + k;
+                if (idx >= items.length) break;
+                if (cancelRequested) throw new Error("CANCELLED");
+
+                setProgress(true, `Processing image ${idx + 1} of ${items.length}...`, (idx / items.length) * 90, `Packing "${items[idx].name}" onto page ${s + 1}...`, true);
+                const { blob, isPng, box } = await prepareImageForSlot(items[idx], slots[k], fitMode, qualityMode, workCanvas, cropCanvas);
+                const bytes = new Uint8Array(await blob.arrayBuffer());
+                const embedded = isPng ? await pdfDoc.embedPng(bytes) : await pdfDoc.embedJpg(bytes);
+
+                const drawX = box.x * 72;
+                const drawW = box.w * 72;
+                const drawH = box.h * 72;
+                const drawY = pageH - (box.y * 72) - drawH;
+
+                page.drawImage(embedded, { x: drawX, y: drawY, width: drawW, height: drawH });
+                await new Promise((r) => setTimeout(r, 10));
+              }
+            }
+
+            workCanvas.width = 0; workCanvas.height = 0;
+            cropCanvas.width = 0; cropCanvas.height = 0;
+            setProgress(true, "Packaging .PDF...", 95, "Finalizing PDF document locally...", false);
+            await new Promise((r) => setTimeout(r, 25));
+
+            const pdfBytes = await pdfDoc.save({ useObjectStreams: true });
+            const pdfBlob = new Blob([pdfBytes], { type: "application/pdf" });
+            const outName = `${baseName}.pdf`;
+            const url = URL.createObjectURL(pdfBlob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = outName;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            setProgress(true, "Done!", 100, `Downloaded "${outName}" (${totalSlides} pages, ${LO.formatBytes(pdfBlob.size)}).`, false);
+          }
+        } catch (err) {
+          if (err && err.message === "CANCELLED") {
+            setProgress(true, "Export cancelled", 0, "Stopped safely. Adjust your queue or settings and try again.", false);
+          } else {
+            console.error(err);
+            setProgress(true, "Export failed", 0, `Error: ${err.message}`, false);
+          }
+        } finally {
+          workCanvas.width = 0; workCanvas.height = 0;
+          cropCanvas.width = 0; cropCanvas.height = 0;
+          els.exportBtn.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

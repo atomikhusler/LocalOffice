@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>PDF to HD Images (.ZIP) — LocalOffice</title>
+
+  <link rel="stylesheet" href="../shared/styles.css" />
+  <script src="../shared/utils.js"></script>
+
+  <!-- UMD builds: cached offline by Service Worker & work directly via file:// -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+  <style>
+    .card-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+    .checkbox-row input {
+      width: 17px;
+      height: 17px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <a href="../index.html" class="back-link">← All Tools</a>
+        <div class="page-title">
+          <h1>PDF to HD Images (.ZIP)</h1>
+          <p>Extract selected PDF pages as razor-sharp 150–300 DPI PNG, JPEG, or WebP snapshots—100% locally.</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="status-pill" id="networkPill">
+          <span class="status-dot"></span>
+          <span id="networkText">Online • 100% Local</span>
+        </div>
+        <button class="btn" id="themeToggle" aria-label="Toggle color theme">☀ Light</button>
+      </div>
+    </header>
+
+    <!-- Upload Area -->
+    <div class="drop-zone" id="dropZone">
+      <div class="drop-zone-icon">📸</div>
+      <h2 id="dropTitle">Drop your PDF here or click to browse</h2>
+      <p id="dropSubtitle">100% private on-device rendering • Regional fonts &amp; tables stay pixel-perfect</p>
+      <input type="file" id="fileInput" accept="application/pdf" class="hidden" />
+    </div>
+
+    <!-- Output Settings -->
+    <section class="panel">
+      <div class="panel-title">Image Quality, Format &amp; Naming Settings</div>
+      <div class="controls-grid">
+        <div class="control-group">
+          <label for="dpiSelect">Snapshot Resolution (DPI)</label>
+          <select id="dpiSelect">
+            <option value="150">150 DPI — Standard (Fast &amp; Light)</option>
+            <option value="220" selected>220 DPI — Sharp HD (Recommended for Phones)</option>
+            <option value="300">300 DPI — Ultra HD (Desktop / Large File)</option>
+          </select>
+          <span class="control-hint">300 DPI keeps small text &amp; regional scripts crisp.</span>
+        </div>
+
+        <div class="control-group">
+          <label for="formatSelect">Image Format</label>
+          <select id="formatSelect">
+            <option value="png" selected>PNG — Lossless (Sharpest text)</option>
+            <option value="jpeg-95">JPEG 95% — High Quality (Smaller)</option>
+            <option value="jpeg-82">JPEG 82% — Compact (WhatsApp-ready)</option>
+            <option value="webp-90">WebP 90% — Modern &amp; Lightweight</option>
+          </select>
+          <span class="control-hint">Single page downloads directly; 2+ pages bundle into a .ZIP.</span>
+        </div>
+
+        <div class="control-group">
+          <label for="prefixInput">Filename Prefix</label>
+          <input type="text" id="prefixInput" value="page" placeholder="e.g., slide or page" />
+          <span class="control-hint">Zero-padded automatically (e.g., page_01.png, page_02.png).</span>
+        </div>
+
+        <div class="control-group">
+          <label>Color Mode</label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="grayscaleCheck" />
+            Grayscale (B&amp;W Document)
+          </label>
+          <span class="control-hint">Reduces file size for text-only circulars &amp; scans.</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Page Selection & Export Toolbar -->
+    <section class="panel hidden" id="selectionPanel">
+      <div class="panel-title">Page Selection &amp; Filters</div>
+
+      <div class="toolbar" style="margin-bottom: 14px;">
+        <div class="toolbar-group" style="flex: 1; min-width: 260px;">
+          <input
+            type="text"
+            id="rangeInput"
+            placeholder="e.g., 1-10, 15, 20-25"
+            style="max-width: 280px;"
+            aria-label="Page range input"
+          />
+          <button class="btn btn-sm" id="applyRangeBtn" type="button">Apply Range</button>
+          <span id="selectionCount" style="font-size: 0.85rem; color: var(--muted); font-weight: 600;"></span>
+        </div>
+
+        <div class="toolbar-group">
+          <button class="btn btn-primary" id="exportBtn" type="button">Export Images (.ZIP)</button>
+        </div>
+      </div>
+
+      <div class="toolbar-group">
+        <button class="btn btn-sm" id="selectAllBtn" type="button">Select All</button>
+        <button class="btn btn-sm" id="onlyLandscapeBtn" type="button">Only Landscape</button>
+        <button class="btn btn-sm" id="onlyPortraitBtn" type="button">Only Portrait</button>
+        <button class="btn btn-sm" id="invertSelBtn" type="button">Invert Selection</button>
+        <button class="btn btn-sm" id="clearSelBtn" type="button">Clear All</button>
+        <button class="btn btn-sm" id="resetRotBtn" type="button">Reset Rotations</button>
+      </div>
+
+      <div id="rangeWarning" class="warning-text hidden"></div>
+    </section>
+
+    <!-- Progress Panel -->
+    <section class="panel hidden" id="progressPanel">
+      <div class="progress-header">
+        <strong id="progressLabel">Processing...</strong>
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <span id="progressPct" style="font-weight: 700;">0%</span>
+          <button class="btn btn-danger btn-sm hidden" id="cancelBtn" type="button">Cancel</button>
+        </div>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+      <div class="status-msg" id="statusMsg"></div>
+    </section>
+
+    <!-- Visual Page Grid -->
+    <section id="previewSection" class="hidden">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+        <h3 style="font-size: 0.96rem;">Pages (Click to include/exclude • ↻ rotate 90° • ⬇ instant single-page HD download)</h3>
+        <span style="font-size: 0.8rem; color: var(--muted);" id="orientationSummary"></span>
+      </div>
+      <div class="page-grid" id="pageGrid"></div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const LO = window.LocalOffice;
+      const PREF_KEY = "localoffice_pdf2img_v1";
+
+      LO.initTheme("themeToggle");
+      LO.initNetworkStatus("networkPill", "networkText");
+      LO.configurePdfWorker();
+
+      let loadedPdf = null;
+      let loadedFileName = "document";
+      let pageStates = []; // { pageNum, baseIsPortrait, selected, rot (0|90|180|270) }
+      let cancelRequested = false;
+      let busy = false;
+
+      const els = {
+        dropZone: document.getElementById("dropZone"),
+        fileInput: document.getElementById("fileInput"),
+        dropTitle: document.getElementById("dropTitle"),
+        dropSubtitle: document.getElementById("dropSubtitle"),
+        dpiSelect: document.getElementById("dpiSelect"),
+        formatSelect: document.getElementById("formatSelect"),
+        prefixInput: document.getElementById("prefixInput"),
+        grayscaleCheck: document.getElementById("grayscaleCheck"),
+        selectionPanel: document.getElementById("selectionPanel"),
+        rangeInput: document.getElementById("rangeInput"),
+        applyRangeBtn: document.getElementById("applyRangeBtn"),
+        rangeWarning: document.getElementById("rangeWarning"),
+        selectionCount: document.getElementById("selectionCount"),
+        selectAllBtn: document.getElementById("selectAllBtn"),
+        onlyLandscapeBtn: document.getElementById("onlyLandscapeBtn"),
+        onlyPortraitBtn: document.getElementById("onlyPortraitBtn"),
+        invertSelBtn: document.getElementById("invertSelBtn"),
+        clearSelBtn: document.getElementById("clearSelBtn"),
+        resetRotBtn: document.getElementById("resetRotBtn"),
+        exportBtn: document.getElementById("exportBtn"),
+        progressPanel: document.getElementById("progressPanel"),
+        progressLabel: document.getElementById("progressLabel"),
+        progressPct: document.getElementById("progressPct"),
+        progressFill: document.getElementById("progressFill"),
+        statusMsg: document.getElementById("statusMsg"),
+        cancelBtn: document.getElementById("cancelBtn"),
+        previewSection: document.getElementById("previewSection"),
+        orientationSummary: document.getElementById("orientationSummary"),
+        pageGrid: document.getElementById("pageGrid")
+      };
+
+      // --- 1. Preferences ---
+      const prefs = LO.loadPrefs(PREF_KEY, {
+        dpi: "220",
+        format: "png",
+        grayscale: false
+      });
+      els.dpiSelect.value = prefs.dpi;
+      els.formatSelect.value = prefs.format;
+      els.grayscaleCheck.checked = Boolean(prefs.grayscale);
+
+      function persistPrefs() {
+        LO.savePrefs(PREF_KEY, {
+          dpi: els.dpiSelect.value,
+          format: els.formatSelect.value,
+          grayscale: els.grayscaleCheck.checked
+        });
+        if (pageStates.length > 0) updateExportButtonLabel();
+      }
+
+      [els.dpiSelect, els.formatSelect, els.grayscaleCheck].forEach((el) =>
+        el.addEventListener("change", persistPrefs)
+      );
+
+      // --- 2. Format Helpers ---
+      function getFormatConfig() {
+        const val = els.formatSelect.value;
+        if (val === "png")     return { mime: "image/png",  ext: "png",  quality: undefined };
+        if (val === "jpeg-95") return { mime: "image/jpeg", ext: "jpg",  quality: 0.95 };
+        if (val === "jpeg-82") return { mime: "image/jpeg", ext: "jpg",  quality: 0.82 };
+        return                        { mime: "image/webp", ext: "webp", quality: 0.90 };
+      }
+
+      function extFromBlob(blob, fallbackExt) {
+        if (blob && blob.type === "image/png") return "png";
+        if (blob && blob.type === "image/jpeg") return "jpg";
+        if (blob && blob.type === "image/webp") return "webp";
+        return fallbackExt;
+      }
+
+      function setProgress(visible, label, pct, msg = "", showCancel = false) {
+        els.progressPanel.classList.toggle("hidden", !visible);
+        els.progressLabel.textContent = label;
+        els.progressPct.textContent = `${Math.round(pct)}%`;
+        els.progressFill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+        els.statusMsg.textContent = msg;
+        els.cancelBtn.classList.toggle("hidden", !showCancel);
+      }
+
+      function applyGrayscale(ctx, w, h) {
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const d = imgData.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          d[i] = d[i + 1] = d[i + 2] = lum;
+        }
+        ctx.putImageData(imgData, 0, 0);
+      }
+
+      function triggerDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+      }
+
+      function updateExportButtonLabel() {
+        const selCount = pageStates.filter((p) => p.selected).length;
+        const { ext } = getFormatConfig();
+        if (selCount === 1) {
+          els.exportBtn.textContent = `Download 1 Image (.${ext.toUpperCase()})`;
+        } else {
+          els.exportBtn.textContent = `Export ${selCount} Images (.ZIP)`;
+        }
+        els.exportBtn.disabled = busy || selCount === 0;
+      }
+
+      function updateCardsUI(syncRangeText = true) {
+        const cards = els.pageGrid.querySelectorAll(".page-card");
+        const selectedNums = [];
+        let portraitCount = 0;
+        let landscapeCount = 0;
+
+        pageStates.forEach((ps, idx) => {
+          if (ps.selected) selectedNums.push(ps.pageNum);
+          if (ps.baseIsPortrait) portraitCount++;
+          else landscapeCount++;
+
+          const card = cards[idx];
+          if (!card) return;
+
+          card.classList.toggle("selected", ps.selected);
+          card.classList.toggle("excluded", !ps.selected);
+          card.querySelector(".page-state").textContent = ps.selected ? "Included" : "Excluded";
+
+          const img = card.querySelector("img");
+          img.style.transform = ps.rot ? `rotate(${ps.rot}deg)` : "";
+
+          const rotBadge = card.querySelector(".rot-badge");
+          if (ps.rot) {
+            rotBadge.textContent = `${ps.rot}°`;
+            rotBadge.classList.remove("hidden");
+          } else {
+            rotBadge.classList.add("hidden");
+          }
+        });
+
+        els.selectionCount.textContent = `${selectedNums.length} / ${pageStates.length} selected`;
+        els.orientationSummary.textContent = `${landscapeCount} Landscape • ${portraitCount} Portrait`;
+        updateExportButtonLabel();
+
+        if (syncRangeText) {
+          els.rangeInput.value = LO.formatPageRange(selectedNums);
+        }
+      }
+
+      // --- 3. Render One Page to Binary Blob ---
+      async function renderPageToBlob(pageNum, extraRot, dpi, fmtCfg, grayscale, canvas) {
+        const page = await loadedPdf.getPage(pageNum);
+        const scale = dpi / 72;
+        const finalRotation = (page.rotate + extraRot) % 360;
+        const viewport = page.getViewport({ scale, rotation: finalRotation });
+
+        canvas.width = Math.max(1, Math.ceil(viewport.width));
+        canvas.height = Math.max(1, Math.ceil(viewport.height));
+
+        const ctx = canvas.getContext("2d", { alpha: false });
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        await page.render({
+          canvasContext: ctx,
+          viewport,
+          intent: "print"
+        }).promise;
+
+        if (grayscale) applyGrayscale(ctx, canvas.width, canvas.height);
+
+        return new Promise((resolve, reject) => {
+          canvas.toBlob((blob) => {
+            if (blob) resolve(blob);
+            else reject(new Error(`Failed to encode page ${pageNum} as ${fmtCfg.mime}`));
+          }, fmtCfg.mime, fmtCfg.quality);
+        });
+      }
+
+      // --- 4. Load PDF & Build Previews ---
+      async function handleFile(file) {
+        if (typeof window.pdfjsLib === "undefined") {
+          LO.showToast("PDF.js not cached yet. Connect once while online, then reload.");
+          return;
+        }
+
+        // Destroy previous PDF instance cleanly to free worker RAM
+        if (loadedPdf) {
+          try { await loadedPdf.destroy(); } catch (_) {}
+          loadedPdf = null;
+        }
+
+        loadedFileName = file.name.replace(/\.pdf$/i, "");
+        els.prefixInput.value = loadedFileName.replace(/[\\/:*?"<>|]/g, "_");
+        els.dropTitle.textContent = file.name;
+        els.dropSubtitle.textContent = `${LO.formatBytes(file.size)} — Click or drop another PDF to replace`;
+
+        els.pageGrid.innerHTML = "";
+        els.selectionPanel.classList.add("hidden");
+        els.previewSection.classList.add("hidden");
+        els.rangeWarning.classList.add("hidden");
+        setProgress(true, "Loading PDF...", 0, "Analyzing pages and generating thumbnails...", false);
+
+        const thumbCanvas = document.createElement("canvas");
+        const thumbCtx = thumbCanvas.getContext("2d", { alpha: false });
+
+        try {
+          const arrayBuffer = await file.arrayBuffer();
+          loadedPdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+          const total = loadedPdf.numPages;
+          pageStates = [];
+
+          for (let i = 1; i <= total; i++) {
+            const page = await loadedPdf.getPage(i);
+            const vp1 = page.getViewport({ scale: 1.0 });
+            const baseIsPortrait = vp1.height > vp1.width;
+
+            const thumbScale = Math.min(250 / vp1.width, 175 / vp1.height);
+            const vpThumb = page.getViewport({ scale: thumbScale });
+            thumbCanvas.width = Math.max(1, Math.ceil(vpThumb.width));
+            thumbCanvas.height = Math.max(1, Math.ceil(vpThumb.height));
+
+            thumbCtx.fillStyle = "#FFFFFF";
+            thumbCtx.fillRect(0, 0, thumbCanvas.width, thumbCanvas.height);
+            await page.render({ canvasContext: thumbCtx, viewport: vpThumb }).promise;
+            const thumbUrl = thumbCanvas.toDataURL("image/jpeg", 0.72);
+
+            pageStates.push({
+              pageNum: i,
+              baseIsPortrait,
+              selected: true,
+              rot: 0
+            });
+
+            const card = document.createElement("div");
+            card.className = "page-card selected";
+            card.innerHTML = `
+              <div class="thumb-wrap" title="Click to include or exclude page ${i}">
+                <img src="${thumbUrl}" alt="Page ${i}" loading="lazy" />
+                <span class="orient-tag ${baseIsPortrait ? "orient-portrait" : "orient-landscape"}">
+                  ${baseIsPortrait ? "Portrait" : "Landscape"}
+                </span>
+                <span class="rot-badge hidden">0°</span>
+              </div>
+              <div class="page-meta">
+                <div class="page-meta-left" title="Toggle page ${i}">
+                  <strong>Page ${i}</strong>
+                  <span class="page-state">Included</span>
+                </div>
+                <div class="card-actions">
+                  <button class="icon-btn rotate-btn" type="button" title="Rotate 90°">↻</button>
+                  <button class="icon-btn dl-one-btn" type="button" title="Download this page now at selected DPI">⬇</button>
+                </div>
+              </div>
+            `;
+
+            const toggleSelect = () => {
+              pageStates[i - 1].selected = !pageStates[i - 1].selected;
+              updateCardsUI(true);
+            };
+            card.querySelector(".thumb-wrap").addEventListener("click", toggleSelect);
+            card.querySelector(".page-meta-left").addEventListener("click", toggleSelect);
+
+            card.querySelector(".rotate-btn").addEventListener("click", (e) => {
+              e.stopPropagation();
+              pageStates[i - 1].rot = (pageStates[i - 1].rot + 90) % 360;
+              updateCardsUI(false);
+            });
+
+            // Instant single-page HD download button
+            card.querySelector(".dl-one-btn").addEventListener("click", async (e) => {
+              e.stopPropagation();
+              if (busy || !loadedPdf) return;
+              busy = true;
+              updateExportButtonLabel();
+              const workCanvas = document.createElement("canvas");
+              try {
+                const dpi = parseInt(els.dpiSelect.value, 10);
+                const fmtCfg = getFormatConfig();
+                const grayscale = els.grayscaleCheck.checked;
+                const prefix = (els.prefixInput.value.trim() || "page").replace(/[\\/:*?"<>|]/g, "_");
+                const padLen = String(pageStates.length).length < 2 ? 2 : String(pageStates.length).length;
+                setProgress(true, `Rendering Page ${i} (${dpi} DPI)...`, 40, `Encoding Page ${i}...`, false);
+                const blob = await renderPageToBlob(i, pageStates[i - 1].rot, dpi, fmtCfg, grayscale, workCanvas);
+                const actualExt = extFromBlob(blob, fmtCfg.ext);
+                const fileName = `${prefix}_${String(i).padStart(padLen, "0")}.${actualExt}`;
+                triggerDownload(blob, fileName);
+                setProgress(true, "Downloaded!", 100, `Saved "${fileName}" (${LO.formatBytes(blob.size)}).`, false);
+              } catch (err) {
+                console.error(err);
+                setProgress(true, "Failed to render page", 0, err.message, false);
+              } finally {
+                workCanvas.width = 0;
+                workCanvas.height = 0;
+                busy = false;
+                updateExportButtonLabel();
+              }
+            });
+
+            els.pageGrid.appendChild(card);
+            setProgress(true, "Generating previews...", (i / total) * 100, `Loaded page ${i} of ${total}`, false);
+            if (i % 6 === 0) await new Promise((r) => setTimeout(r, 0));
+          }
+
+          setProgress(false, "", 0);
+          els.selectionPanel.classList.remove("hidden");
+          els.previewSection.classList.remove("hidden");
+          updateCardsUI(true);
+        } catch (err) {
+          console.error(err);
+          setProgress(true, "Failed to load PDF", 0, err.message || "Unsupported or corrupted PDF.", false);
+        } finally {
+          thumbCanvas.width = 0;
+          thumbCanvas.height = 0;
+        }
+      }
+
+      // Upload Events
+      els.dropZone.addEventListener("click", () => els.fileInput.click());
+      els.dropZone.addEventListener("dragover", (e) => { e.preventDefault(); els.dropZone.classList.add("dragover"); });
+      els.dropZone.addEventListener("dragleave", () => els.dropZone.classList.remove("dragover"));
+      els.dropZone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        els.dropZone.classList.remove("dragover");
+        const file = e.dataTransfer.files[0];
+        if (file && (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf"))) {
+          handleFile(file);
+        }
+      });
+      els.fileInput.addEventListener("change", (e) => {
+        if (e.target.files[0]) handleFile(e.target.files[0]);
+        els.fileInput.value = "";
+      });
+
+      // --- 5. Selection & Range Controls ---
+      function applyRangeFromInput() {
+        if (!pageStates.length) return;
+        const { pages, invalidTokens } = LO.parsePageRange(els.rangeInput.value, pageStates.length);
+        if (invalidTokens.length > 0) {
+          els.rangeWarning.textContent = `Ignored/adjusted tokens: ${invalidTokens.join(", ")}`;
+          els.rangeWarning.classList.remove("hidden");
+        } else {
+          els.rangeWarning.classList.add("hidden");
+        }
+        pageStates.forEach((ps) => { ps.selected = pages.has(ps.pageNum); });
+        updateCardsUI(true);
+      }
+
+      els.applyRangeBtn.addEventListener("click", applyRangeFromInput);
+      els.rangeInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") applyRangeFromInput();
+      });
+
+      els.selectAllBtn.addEventListener("click", () => {
+        pageStates.forEach((ps) => (ps.selected = true));
+        els.rangeWarning.classList.add("hidden");
+        updateCardsUI(true);
+      });
+      els.onlyLandscapeBtn.addEventListener("click", () => {
+        pageStates.forEach((ps) => (ps.selected = !ps.baseIsPortrait));
+        els.rangeWarning.classList.add("hidden");
+        updateCardsUI(true);
+      });
+      els.onlyPortraitBtn.addEventListener("click", () => {
+        pageStates.forEach((ps) => (ps.selected = ps.baseIsPortrait));
+        els.rangeWarning.classList.add("hidden");
+        updateCardsUI(true);
+      });
+      els.invertSelBtn.addEventListener("click", () => {
+        pageStates.forEach((ps) => (ps.selected = !ps.selected));
+        els.rangeWarning.classList.add("hidden");
+        updateCardsUI(true);
+      });
+      els.clearSelBtn.addEventListener("click", () => {
+        pageStates.forEach((ps) => (ps.selected = false));
+        els.rangeWarning.classList.add("hidden");
+        updateCardsUI(true);
+      });
+      els.resetRotBtn.addEventListener("click", () => {
+        pageStates.forEach((ps) => (ps.rot = 0));
+        updateCardsUI(false);
+      });
+      els.cancelBtn.addEventListener("click", () => {
+        cancelRequested = true;
+        els.cancelBtn.disabled = true;
+        els.statusMsg.textContent = "Cancelling after current page...";
+      });
+
+      // --- 6. Batch Export (.ZIP for 2+ pages, Direct Image for 1 page) ---
+      els.exportBtn.addEventListener("click", async () => {
+        if (!loadedPdf || busy) return;
+        const selectedPages = pageStates.filter((ps) => ps.selected);
+        if (selectedPages.length === 0) return;
+
+        if (selectedPages.length > 1 && typeof window.JSZip === "undefined") {
+          LO.showToast("JSZip not cached yet. Connect once while online, then reload.");
+          return;
+        }
+
+        busy = true;
+        cancelRequested = false;
+        els.cancelBtn.disabled = false;
+        updateExportButtonLabel();
+
+        const dpi = parseInt(els.dpiSelect.value, 10);
+        const fmtCfg = getFormatConfig();
+
+        if (selectedPages.length >= 25 && dpi >= 300 && fmtCfg.ext === "png") {
+          const proceed = confirm(
+            `Large job warning: ${selectedPages.length} pages at 300 DPI PNG can use heavy RAM on phones. ` +
+            `Switch to 220 DPI or JPEG 95% for faster export, or click OK to continue anyway.`
+          );
+          if (!proceed) {
+            busy = false;
+            updateExportButtonLabel();
+            return;
+          }
+        }
+        const grayscale = els.grayscaleCheck.checked;
+        const prefix = (els.prefixInput.value.trim() || "page").replace(/[\\/:*?"<>|]/g, "_");
+        const padLen = Math.max(2, String(pageStates.length).length);
+
+        const workCanvas = document.createElement("canvas");
+
+        try {
+          if (selectedPages.length === 1) {
+            const ps = selectedPages[0];
+            setProgress(true, `Rendering Page ${ps.pageNum} at ${dpi} DPI...`, 40, `Encoding Page ${ps.pageNum}...`, false);
+            const blob = await renderPageToBlob(ps.pageNum, ps.rot, dpi, fmtCfg, grayscale, workCanvas);
+            const actualExt = extFromBlob(blob, fmtCfg.ext);
+            const outName = `${prefix}_${String(ps.pageNum).padStart(padLen, "0")}.${actualExt}`;
+            triggerDownload(blob, outName);
+            setProgress(true, "Done!", 100, `Downloaded "${outName}" (${LO.formatBytes(blob.size)}).`, false);
+            return;
+          }
+
+          const zip = new window.JSZip();
+
+          for (let idx = 0; idx < selectedPages.length; idx++) {
+            if (cancelRequested) throw new Error("CANCELLED");
+
+            const ps = selectedPages[idx];
+            const imgName = `${prefix}_${String(ps.pageNum).padStart(padLen, "0")}.${fmtCfg.ext}`;
+            const pct = (idx / selectedPages.length) * 85;
+            setProgress(
+              true,
+              `Rendering image ${idx + 1} of ${selectedPages.length} (${dpi} DPI)...`,
+              pct,
+              `Capturing PDF Page ${ps.pageNum} → ${imgName}`,
+              true
+            );
+
+            const blob = await renderPageToBlob(ps.pageNum, ps.rot, dpi, fmtCfg, grayscale, workCanvas);
+            const actualExt = extFromBlob(blob, fmtCfg.ext);
+            const actualImgName = `${prefix}_${String(ps.pageNum).padStart(padLen, "0")}.${actualExt}`;
+            // Store binary Blob directly (compression: STORE avoids wasting CPU re-compressing PNG/JPG/WebP)
+            zip.file(actualImgName, blob, { compression: "STORE" });
+
+            await new Promise((r) => setTimeout(r, 12));
+          }
+
+          // Release canvas memory before ZIP assembly
+          workCanvas.width = 0;
+          workCanvas.height = 0;
+
+          setProgress(true, "Packaging .ZIP archive...", 92, "Bundling images locally...", false);
+          const zipBlob = await zip.generateAsync(
+            { type: "blob", compression: "STORE" },
+            (meta) => {
+              const zipPct = 90 + (meta.percent * 0.1);
+              els.progressPct.textContent = `${Math.round(zipPct)}%`;
+              els.progressFill.style.width = `${zipPct}%`;
+            }
+          );
+
+          const zipName = `${prefix}_${dpi}DPI_images.zip`;
+          triggerDownload(zipBlob, zipName);
+          setProgress(
+            true,
+            "Done!",
+            100,
+            `Downloaded "${zipName}" (${selectedPages.length} images, ${LO.formatBytes(zipBlob.size)}).`,
+            false
+          );
+        } catch (err) {
+          if (err && err.message === "CANCELLED") {
+            setProgress(true, "Export cancelled", 0, "Stopped cleanly. Adjust settings and try again.", false);
+          } else {
+            console.error(err);
+            setProgress(
+              true,
+              "Export failed",
+              0,
+              `Error: ${err.message}. Tip: For huge PDFs at 300 DPI PNG, try 220 DPI or JPEG 95%.`,
+              false
+            );
+          }
+        } finally {
+          workCanvas.width = 0;
+          workCanvas.height = 0;
+          busy = false;
+          updateExportButtonLabel();
+        }
+      });
+      // Auto-load PDF if sent from another LocalOffice tool
+      LO.handoffReceive().then((file) => {
+        if (file && (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf"))) {
+          LO.showToast(`Loaded "${file.name}" from previous tool.`);
+          handleFile(file);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
